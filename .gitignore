@@ -44,3 +44,6 @@ pnpm-debug.log*
 *.bak
 *.orig
 *.rej
+
+# Codex local settings
+.codex/
