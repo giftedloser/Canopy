@@ -5,8 +5,7 @@
 | Version | Supported |
 | --- | --- |
 | `1.0.x` | Yes |
-| `0.1.x` | Yes |
-| `< 0.1.0` | No |
+| `< 1.0.0` | No |
 
 ## Reporting a Vulnerability
 
