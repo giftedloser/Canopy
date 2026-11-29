@@ -2,7 +2,7 @@
 name = "canopy"
 version = "1.0.3"
 description = "Windows-native Active Directory management desktop app built with Tauri, React, and Rust."
-authors = ["Canopy contributors"]
+authors = ["LoserLabs LLC"]
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/giftedloser/Canopy"

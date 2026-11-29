@@ -169,4 +169,4 @@ Contributions welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instruct
 
 ## License
 
-[MIT](LICENSE) &copy; LoserLabs
+[MIT](LICENSE) &copy; LoserLabs LLC
