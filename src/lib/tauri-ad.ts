@@ -44,6 +44,15 @@ async function tauriInvoke<T>(
   args?: Record<string, unknown>
 ): Promise<T> {
   if (!isTauri) {
+    // In a plain browser during development, answer from a fictional demo
+    // directory instead. Production builds drop this branch and its import.
+    if (import.meta.env.DEV) {
+      try {
+        return await (await import("./demo")).demo<T>(cmd, args);
+      } catch (err) {
+        throw toError(err, cmd);
+      }
+    }
     throw new Error(
       "Not running inside Tauri. Launch with `npm run tauri dev` to connect to Active Directory."
     );

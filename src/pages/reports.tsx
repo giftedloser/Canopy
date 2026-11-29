@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { cn, exportToCSV, parseAdJsonArray } from "@/lib/utils";
+import { cn, exportToCSV, formatDateTime, parseAdJsonArray } from "@/lib/utils";
 import { useCredentialStore } from "@/stores/credential-store";
 import { useOuScopeStore } from "@/stores/ou-scope-store";
 import { useReport } from "@/hooks/use-ad-reports";
@@ -590,6 +590,8 @@ function ReportViewer({ report, onBack }: { report: ReportDef; onBack: () => voi
                     >
                       {typeof row[col] === "boolean"
                         ? row[col] ? "Yes" : "No"
+                        : typeof row[col] === "string" && /^\/Date\(-?\d+\)\/$/.test(row[col])
+                        ? formatDateTime(row[col])
                         : String(row[col] ?? "—")}
                     </td>
                   ))}

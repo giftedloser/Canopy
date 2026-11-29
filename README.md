@@ -15,7 +15,7 @@ Users &nbsp;|&nbsp; Computers &nbsp;|&nbsp; Groups &nbsp;|&nbsp; OU Scoping
 
 <br />
 
-
+<img src="docs/images/dashboard.jpg" alt="Canopy dashboard: user, computer and group counts, locked-account alert, user status and operating system breakdown" width="900" />
 
 ---
 </div>
@@ -59,6 +59,16 @@ Built with Tauri 2, React 19, TypeScript, and Rust. Windows only. Powered by int
 - Connection-scoped local caching with bounded TTLs for fast repeat use without staying stale all day
 - Keyboard-friendly navigation patterns throughout the UI
 
+## Screenshots
+
+| User details | Directory |
+| --- | --- |
+| <img src="docs/images/user-detail.jpg" alt="User detail sheet with identity, organization, contact and account fields" /> | <img src="docs/images/directory.jpg" alt="OU tree with the contents of the Sales OU" /> |
+| **Reports** | **A report** |
+| <img src="docs/images/reports.jpg" alt="Report catalog grouped into security, identity, device and group sections" /> | <img src="docs/images/report-open.jpg" alt="Locked accounts report with export to CSV" /> |
+
+Screenshots use the built-in demo directory, a fictional company. Run `npm run dev` and open the app in a browser to try it.
+
 ## Requirements
 
 | Requirement | Notes |
@@ -97,6 +107,8 @@ npm install
 cargo check --manifest-path src-tauri/Cargo.toml
 npm run tauri:dev
 ```
+
+To work on the UI without a domain, run `npm run dev` and open it in a browser. Outside Tauri, dev builds answer from a fictional demo directory (`src/lib/demo.ts`); production builds leave it out.
 
 ### Production Build
 
