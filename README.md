@@ -1,3 +1,5 @@
+Status: Active
+
 <div align="center">
 <img width="310" height="310" alt="Square310x310Logo" src="https://github.com/user-attachments/assets/53865f7c-a7d4-4f69-a950-cd6f0d217755" />
 
@@ -165,8 +167,8 @@ Read more in [docs/security-model.md](docs/security-model.md) and [SECURITY.md](
 
 ## Contributing
 
-Contributions welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions and guidelines.
+Pull requests are welcome under the same MIT license. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions and guidelines.
 
 ## License
 
-[MIT](LICENSE) &copy; LoserLabs LLC
+[MIT](LICENSE) &copy; 2026 Marshall Jarvis (giftedloser)
