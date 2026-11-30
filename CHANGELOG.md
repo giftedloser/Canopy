@@ -15,7 +15,7 @@ All notable changes to this project will be documented in this file.
 - Temp scripts use the `canopy_` prefix instead of `fuzzydir_`
 
 ### Changed
-- Web fonts from cdn.jsdelivr.net are blocked by the new content security policy, so the app uses fallback fonts
+- Plus Jakarta Sans, JetBrains Mono and Comforter now ship inside the app instead of loading from cdn.jsdelivr.net and fonts.gstatic.com, so the content security policy can block remote fonts. Their SIL Open Font License texts ship in `licenses/fonts`
 
 ## [1.0.3] - 2026-04-15
 
