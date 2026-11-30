@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Security
+- The elevated admin password no longer appears in script text, temp files or PowerShell logs. PowerShell reads it from standard input and builds the credential itself, so script block and module logging cannot record it (C1)
+- Every PowerShell script is now fixed text, and every value reaches it as JSON data. Curly quotes, parentheses, semicolons and backticks in names, OU paths and directory data can no longer change what a script does (C2)
+- Added a content security policy and removed the unused shell `open` and `execute` permissions (C3)
+- Updated dependencies with security fixes, including react-router, vite, postcss, quick-xml, cookie, url, anyhow and tokio
+
+### Fixed
+- New-user and reset passwords can contain any character, including `;`, `|`, `&`, `"` and backticks
+- Temp scripts use the `canopy_` prefix instead of `fuzzydir_`
+
+### Changed
+- Web fonts from cdn.jsdelivr.net are blocked by the new content security policy, so the app uses fallback fonts
+
 ## [1.0.3] - 2026-04-15
 
 ### Changed
