@@ -110,7 +110,10 @@ pub(crate) fn get_groups_script() -> String {
 }
 
 pub(crate) fn get_group_member_counts_script() -> String {
-    format!("{}\n{}", EXACT_GROUP_MEMBER_COUNT_HELPER, GET_GROUP_MEMBER_COUNTS_SCRIPT)
+    format!(
+        "{}\n{}",
+        EXACT_GROUP_MEMBER_COUNT_HELPER, GET_GROUP_MEMBER_COUNTS_SCRIPT
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -137,7 +140,10 @@ pub(crate) fn get_groups_params(
         Some("MemberCount") => "MemberCount",
         _ => "Name",
     };
-    let sort_desc = matches!(sort_dir.as_deref(), Some("desc") | Some("DESC") | Some("Desc"));
+    let sort_desc = matches!(
+        sort_dir.as_deref(),
+        Some("desc") | Some("DESC") | Some("Desc")
+    );
 
     let search_terms = match search {
         Some(ref term) => vec![sanitizer::sanitize_ps_string(term)?],
@@ -173,7 +179,17 @@ pub async fn get_groups(
     include_member_counts: Option<bool>,
     lookup_mode: Option<bool>,
 ) -> Result<String, String> {
-    let params = get_groups_params(server, search, ou_scopes, page, page_size, sort_by, sort_dir, include_member_counts, lookup_mode)?;
+    let params = get_groups_params(
+        server,
+        search,
+        ou_scopes,
+        page,
+        page_size,
+        sort_by,
+        sort_dir,
+        include_member_counts,
+        lookup_mode,
+    )?;
     executor::execute_ps_script(&get_groups_script(), &params)
 }
 
@@ -215,10 +231,7 @@ Select-Object Name,SamAccountName,ObjectClass,DistinguishedName,@{Name='Descript
 ConvertTo-Json -Depth 3"#;
 
 #[tauri::command]
-pub async fn get_group_members(
-    server: String,
-    group_name: String,
-) -> Result<String, String> {
+pub async fn get_group_members(server: String, group_name: String) -> Result<String, String> {
     let params = json!({
         "server": sanitizer::sanitize_server(&server)?,
         "groupName": sanitizer::sanitize_ps_string(&group_name)?,
@@ -232,7 +245,11 @@ pub(crate) const ADD_GROUP_MEMBER_SCRIPT: &str = r#"Add-ADGroupMember -Identity 
 pub(crate) const REMOVE_GROUP_MEMBER_SCRIPT: &str = r#"Remove-ADGroupMember -Identity ([string]$params.groupName) -Members ([string]$params.memberSam) -Server ([string]$params.server) -Credential $cred -Confirm:$false
 @{ success = $true; message = 'Member removed successfully' } | ConvertTo-Json"#;
 
-pub(crate) fn group_member_params(server: &str, group_name: &str, member_sam: &str) -> Result<Value, String> {
+pub(crate) fn group_member_params(
+    server: &str,
+    group_name: &str,
+    member_sam: &str,
+) -> Result<Value, String> {
     Ok(json!({
         "server": sanitizer::sanitize_server(server)?,
         "groupName": sanitizer::sanitize_ps_string(group_name)?,
@@ -249,7 +266,11 @@ pub async fn add_group_member(
     group_name: String,
     member_sam: String,
 ) -> Result<String, String> {
-    let creds = AdCredentials { domain, username, password };
+    let creds = AdCredentials {
+        domain,
+        username,
+        password,
+    };
     let params = group_member_params(&server, &group_name, &member_sam)?;
     executor::execute_ad_script(&creds, ADD_GROUP_MEMBER_SCRIPT, &params)
 }
@@ -263,7 +284,11 @@ pub async fn remove_group_member(
     group_name: String,
     member_sam: String,
 ) -> Result<String, String> {
-    let creds = AdCredentials { domain, username, password };
+    let creds = AdCredentials {
+        domain,
+        username,
+        password,
+    };
     let params = group_member_params(&server, &group_name, &member_sam)?;
     executor::execute_ad_script(&creds, REMOVE_GROUP_MEMBER_SCRIPT, &params)
 }
@@ -296,7 +321,11 @@ pub async fn create_group(
     description: Option<String>,
     ou_path: String,
 ) -> Result<String, String> {
-    let creds = AdCredentials { domain, username, password };
+    let creds = AdCredentials {
+        domain,
+        username,
+        password,
+    };
 
     let valid_scopes = ["Global", "Universal", "DomainLocal"];
     let valid_categories = ["Security", "Distribution"];

@@ -151,7 +151,10 @@ pub(crate) fn get_users_params(
         Some("LastLogonDate") => "LastLogonDate",
         _ => "Name",
     };
-    let sort_desc = matches!(sort_dir.as_deref(), Some("desc") | Some("DESC") | Some("Desc"));
+    let sort_desc = matches!(
+        sort_dir.as_deref(),
+        Some("desc") | Some("DESC") | Some("Desc")
+    );
 
     let status_filter = match filter.as_deref() {
         Some("enabled") => "enabled",
@@ -203,7 +206,18 @@ pub async fn get_users(
     fetch_all: Option<bool>,
     lookup_mode: Option<bool>,
 ) -> Result<String, String> {
-    let params = get_users_params(server, filter, search, ou_scopes, page, page_size, sort_by, sort_dir, fetch_all, lookup_mode)?;
+    let params = get_users_params(
+        server,
+        filter,
+        search,
+        ou_scopes,
+        page,
+        page_size,
+        sort_by,
+        sort_dir,
+        fetch_all,
+        lookup_mode,
+    )?;
     executor::execute_ps_script(&get_users_script(), &params)
 }
 
@@ -215,10 +229,7 @@ pub(crate) const GET_USER_DETAIL_SCRIPT: &str = r#"$user = Get-ADUser -Identity 
 } | ConvertTo-Json -Depth 4"#;
 
 #[tauri::command]
-pub async fn get_user_detail(
-    server: String,
-    sam_account_name: String,
-) -> Result<String, String> {
+pub async fn get_user_detail(server: String, sam_account_name: String) -> Result<String, String> {
     let params = json!({
         "server": sanitizer::sanitize_server(&server)?,
         "sam": sanitizer::sanitize_sam(&sam_account_name)?,
@@ -270,10 +281,7 @@ if ($groups.Count -eq 0 -and @($user.MemberOf).Count -gt 0) {
 $groups | ConvertTo-Json -Depth 4"#;
 
 #[tauri::command]
-pub async fn get_user_groups(
-    server: String,
-    sam_account_name: String,
-) -> Result<String, String> {
+pub async fn get_user_groups(server: String, sam_account_name: String) -> Result<String, String> {
     let params = json!({
         "server": sanitizer::sanitize_server(&server)?,
         "sam": sanitizer::sanitize_sam(&sam_account_name)?,
@@ -309,13 +317,22 @@ pub async fn reset_user_password(
     new_password: String,
     change_password_at_logon: Option<bool>,
 ) -> Result<String, String> {
-    let creds = AdCredentials { domain, username, password };
+    let creds = AdCredentials {
+        domain,
+        username,
+        password,
+    };
     let params = reset_password_params(
         &server,
         &sam_account_name,
         change_password_at_logon.unwrap_or(false),
     )?;
-    executor::execute_ad_script_with_new_password(&creds, RESET_PASSWORD_SCRIPT, &params, &new_password)
+    executor::execute_ad_script_with_new_password(
+        &creds,
+        RESET_PASSWORD_SCRIPT,
+        &params,
+        &new_password,
+    )
 }
 
 pub(crate) const UNLOCK_USER_SCRIPT: &str = r#"try {
@@ -346,7 +363,11 @@ pub async fn unlock_user(
     server: String,
     sam_account_name: String,
 ) -> Result<String, String> {
-    let creds = AdCredentials { domain, username, password };
+    let creds = AdCredentials {
+        domain,
+        username,
+        password,
+    };
     let params = account_params(&server, &sam_account_name)?;
     executor::execute_ad_script(&creds, UNLOCK_USER_SCRIPT, &params)
 }
@@ -371,7 +392,11 @@ pub async fn toggle_user(
     sam_account_name: String,
     enable: bool,
 ) -> Result<String, String> {
-    let creds = AdCredentials { domain, username, password };
+    let creds = AdCredentials {
+        domain,
+        username,
+        password,
+    };
     let mut params = account_params(&server, &sam_account_name)?;
     params["enable"] = json!(enable);
     executor::execute_ad_script(&creds, TOGGLE_USER_SCRIPT, &params)
@@ -408,9 +433,16 @@ pub(crate) fn create_user_params(
     ou_path: &str,
 ) -> Result<Value, String> {
     let mut optional = Map::new();
-    for (name, value) in [("EmailAddress", email), ("Department", department), ("Title", title)] {
+    for (name, value) in [
+        ("EmailAddress", email),
+        ("Department", department),
+        ("Title", title),
+    ] {
         if let Some(value) = value {
-            optional.insert(name.to_string(), json!(sanitizer::sanitize_ps_string(value)?));
+            optional.insert(
+                name.to_string(),
+                json!(sanitizer::sanitize_ps_string(value)?),
+            );
         }
     }
 
@@ -441,7 +473,11 @@ pub async fn create_user(
     user_password: String,
     ou_path: String,
 ) -> Result<String, String> {
-    let creds = AdCredentials { domain, username, password };
+    let creds = AdCredentials {
+        domain,
+        username,
+        password,
+    };
     let params = create_user_params(
         &server,
         &sam_account_name,
@@ -455,13 +491,30 @@ pub async fn create_user(
     )?;
     // The new password goes to PowerShell as a SecureString on standard input,
     // so any character is allowed. AD enforces the password policy.
-    executor::execute_ad_script_with_new_password(&creds, CREATE_USER_SCRIPT, &params, &user_password)
+    executor::execute_ad_script_with_new_password(
+        &creds,
+        CREATE_USER_SCRIPT,
+        &params,
+        &user_password,
+    )
 }
 
 const UPDATE_USER_ALLOWED_PROPS: [&str; 15] = [
-    "DisplayName", "EmailAddress", "Department", "Title", "Company",
-    "Office", "StreetAddress", "City", "State", "PostalCode", "Country",
-    "TelephoneNumber", "MobilePhone", "Description", "Manager",
+    "DisplayName",
+    "EmailAddress",
+    "Department",
+    "Title",
+    "Company",
+    "Office",
+    "StreetAddress",
+    "City",
+    "State",
+    "PostalCode",
+    "Country",
+    "TelephoneNumber",
+    "MobilePhone",
+    "Description",
+    "Manager",
 ];
 
 pub(crate) const UPDATE_USER_SCRIPT: &str = r#"$changes = @{}
@@ -480,7 +533,11 @@ pub async fn update_user(
     sam_account_name: String,
     properties: std::collections::HashMap<String, String>,
 ) -> Result<String, String> {
-    let creds = AdCredentials { domain, username, password };
+    let creds = AdCredentials {
+        domain,
+        username,
+        password,
+    };
     let mut params = account_params(&server, &sam_account_name)?;
 
     let mut changes = Map::new();
@@ -504,7 +561,11 @@ $user = Get-ADUser -Identity ([string]$params.sam) -Server $server -Properties D
 Move-ADObject -Identity $user.DistinguishedName -TargetPath ([string]$params.targetOu) -Server $server -Credential $cred
 @{ success = $true; message = 'User moved successfully' } | ConvertTo-Json"#;
 
-pub(crate) fn move_params(server: &str, sam_account_name: &str, target_ou: &str) -> Result<Value, String> {
+pub(crate) fn move_params(
+    server: &str,
+    sam_account_name: &str,
+    target_ou: &str,
+) -> Result<Value, String> {
     let mut params = account_params(server, sam_account_name)?;
     params["targetOu"] = json!(sanitizer::sanitize_dn(target_ou)?);
     Ok(params)
@@ -519,7 +580,11 @@ pub async fn move_user(
     sam_account_name: String,
     target_ou: String,
 ) -> Result<String, String> {
-    let creds = AdCredentials { domain, username, password };
+    let creds = AdCredentials {
+        domain,
+        username,
+        password,
+    };
     let params = move_params(&server, &sam_account_name, &target_ou)?;
     executor::execute_ad_script(&creds, MOVE_USER_SCRIPT, &params)
 }

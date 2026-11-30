@@ -45,9 +45,7 @@ $connectedAs = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 } | ConvertTo-Json -Depth 3 -Compress"#;
 
 #[tauri::command]
-pub async fn test_connection(
-    server_override: Option<String>,
-) -> Result<String, String> {
+pub async fn test_connection(server_override: Option<String>) -> Result<String, String> {
     let server_override = server_override.unwrap_or_default().trim().to_string();
     let server_override = if server_override.is_empty() {
         String::new()
@@ -236,10 +234,7 @@ pub async fn get_computer_os_breakdown(
 }
 
 fn parse_connection_json(raw: &str) -> Result<Value, String> {
-    let cleaned = raw
-        .replace('\u{0000}', "")
-        .trim()
-        .to_string();
+    let cleaned = raw.replace('\u{0000}', "").trim().to_string();
 
     if cleaned.is_empty() || cleaned == "[]" {
         return Err("Connection command returned no data from Active Directory.".to_string());

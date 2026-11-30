@@ -845,12 +845,28 @@ fn report_body(report_type: &str) -> Option<&'static str> {
 /// Every report type `run_report` accepts.
 #[cfg(test)]
 pub(crate) const REPORT_TYPES: [&str; 22] = [
-    "locked_accounts", "disabled_accounts", "inactive_users", "expiring_passwords",
-    "never_logged_in", "no_email", "computer_os_breakdown", "empty_groups",
-    "large_groups", "privileged_accounts", "stale_privileged_accounts", "service_accounts",
-    "delegation_enabled", "spn_accounts", "sidhistory_present", "disabled_accounts_in_groups",
-    "admincount_accounts", "old_password_active_users", "computers_not_reporting",
-    "outdated_operating_systems", "group_nesting_depth", "password_never_expires",
+    "locked_accounts",
+    "disabled_accounts",
+    "inactive_users",
+    "expiring_passwords",
+    "never_logged_in",
+    "no_email",
+    "computer_os_breakdown",
+    "empty_groups",
+    "large_groups",
+    "privileged_accounts",
+    "stale_privileged_accounts",
+    "service_accounts",
+    "delegation_enabled",
+    "spn_accounts",
+    "sidhistory_present",
+    "disabled_accounts_in_groups",
+    "admincount_accounts",
+    "old_password_active_users",
+    "computers_not_reporting",
+    "outdated_operating_systems",
+    "group_nesting_depth",
+    "password_never_expires",
 ];
 
 pub(crate) fn report_script(report_type: &str) -> Option<String> {

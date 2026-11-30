@@ -11,9 +11,7 @@ if ($ous.Count -eq 0) { @() | ConvertTo-Json -Compress } else { $ous | ConvertTo
 "#;
 
 #[tauri::command]
-pub async fn get_ou_tree(
-    server: String,
-) -> Result<String, String> {
+pub async fn get_ou_tree(server: String) -> Result<String, String> {
     let params = json!({ "server": sanitizer::sanitize_server(&server)? });
     executor::execute_ps_script(GET_OU_TREE_SCRIPT, &params)
 }
@@ -37,10 +35,7 @@ if ($all.Count -eq 0) { @() | ConvertTo-Json -Compress } else { $all | ConvertTo
 "#;
 
 #[tauri::command]
-pub async fn get_ou_contents(
-    server: String,
-    ou_dn: String,
-) -> Result<String, String> {
+pub async fn get_ou_contents(server: String, ou_dn: String) -> Result<String, String> {
     let params = json!({
         "server": sanitizer::sanitize_server(&server)?,
         "ouDn": sanitizer::sanitize_dn(&ou_dn)?,

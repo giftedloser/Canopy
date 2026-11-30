@@ -99,7 +99,10 @@ pub(crate) fn get_computers_params(
         Some("Enabled") => "Enabled",
         _ => "Name",
     };
-    let sort_desc = matches!(sort_dir.as_deref(), Some("desc") | Some("DESC") | Some("Desc"));
+    let sort_desc = matches!(
+        sort_dir.as_deref(),
+        Some("desc") | Some("DESC") | Some("Desc")
+    );
 
     let search_terms = match search {
         Some(ref term) => vec![sanitizer::sanitize_ps_string(term)?],
@@ -135,7 +138,17 @@ pub async fn get_computers(
     fetch_all: Option<bool>,
     lookup_mode: Option<bool>,
 ) -> Result<String, String> {
-    let params = get_computers_params(server, search, ou_scopes, page, page_size, sort_by, sort_dir, fetch_all, lookup_mode)?;
+    let params = get_computers_params(
+        server,
+        search,
+        ou_scopes,
+        page,
+        page_size,
+        sort_by,
+        sort_dir,
+        fetch_all,
+        lookup_mode,
+    )?;
     executor::execute_ps_script(&get_computers_script(), &params)
 }
 
@@ -153,10 +166,7 @@ pub(crate) fn computer_params(server: &str, computer_name: &str) -> Result<Value
 }
 
 #[tauri::command]
-pub async fn get_computer_detail(
-    server: String,
-    computer_name: String,
-) -> Result<String, String> {
+pub async fn get_computer_detail(server: String, computer_name: String) -> Result<String, String> {
     let params = computer_params(&server, &computer_name)?;
     executor::execute_ps_script(GET_COMPUTER_DETAIL_SCRIPT, &params)
 }
@@ -209,10 +219,7 @@ if ($groups.Count -eq 0 -and @($computer.MemberOf).Count -gt 0) {
 $groups | ConvertTo-Json -Depth 4"#;
 
 #[tauri::command]
-pub async fn get_computer_groups(
-    server: String,
-    computer_name: String,
-) -> Result<String, String> {
+pub async fn get_computer_groups(server: String, computer_name: String) -> Result<String, String> {
     let params = computer_params(&server, &computer_name)?;
     executor::execute_ps_script(GET_COMPUTER_GROUPS_SCRIPT, &params)
 }
@@ -237,7 +244,11 @@ pub async fn toggle_computer(
     computer_name: String,
     enable: bool,
 ) -> Result<String, String> {
-    let creds = AdCredentials { domain, username, password };
+    let creds = AdCredentials {
+        domain,
+        username,
+        password,
+    };
     let mut params = computer_params(&server, &computer_name)?;
     params["enable"] = json!(enable);
     executor::execute_ad_script(&creds, TOGGLE_COMPUTER_SCRIPT, &params)
@@ -248,7 +259,11 @@ $computer = Get-ADComputer -Identity ([string]$params.name) -Server $server -Pro
 Move-ADObject -Identity $computer.DistinguishedName -TargetPath ([string]$params.targetOu) -Server $server -Credential $cred
 @{ success = $true; message = 'Computer moved successfully' } | ConvertTo-Json"#;
 
-pub(crate) fn move_computer_params(server: &str, computer_name: &str, target_ou: &str) -> Result<Value, String> {
+pub(crate) fn move_computer_params(
+    server: &str,
+    computer_name: &str,
+    target_ou: &str,
+) -> Result<Value, String> {
     let mut params = computer_params(server, computer_name)?;
     params["targetOu"] = json!(sanitizer::sanitize_dn(target_ou)?);
     Ok(params)
@@ -263,7 +278,11 @@ pub async fn move_computer(
     computer_name: String,
     target_ou: String,
 ) -> Result<String, String> {
-    let creds = AdCredentials { domain, username, password };
+    let creds = AdCredentials {
+        domain,
+        username,
+        password,
+    };
     let params = move_computer_params(&server, &computer_name, &target_ou)?;
     executor::execute_ad_script(&creds, MOVE_COMPUTER_SCRIPT, &params)
 }

@@ -153,7 +153,11 @@ fn build_file_invocation(
 
 /// Execute an elevated script. `$cred` holds the elevated credential and
 /// `$params` the values.
-pub fn execute_ad_script(creds: &AdCredentials, script: &str, params: &Value) -> Result<String, String> {
+pub fn execute_ad_script(
+    creds: &AdCredentials,
+    script: &str,
+    params: &Value,
+) -> Result<String, String> {
     let invocation = build_file_invocation(Some(creds), None, script, params)?;
     run_ps_via_file(&invocation.script, invocation.stdin)
 }
@@ -210,15 +214,16 @@ try {{
 
     let mut cmd = Command::new("powershell");
     cmd.args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy", "Bypass",
-            "-File",
-            &script_path.to_string_lossy(),
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        &script_path.to_string_lossy(),
+    ])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
 
     // Hide the PowerShell console window on Windows.
     #[cfg(target_os = "windows")]
@@ -290,9 +295,9 @@ try {{
 
 fn run_ps_via_session(script: &str, params: &Value) -> Result<String, SessionRunError> {
     let store = READ_SESSION.get_or_init(|| Mutex::new(None));
-    let mut guard = store
-        .lock()
-        .map_err(|_| SessionRunError::Infra("PowerShell read session lock was poisoned".to_string()))?;
+    let mut guard = store.lock().map_err(|_| {
+        SessionRunError::Infra("PowerShell read session lock was poisoned".to_string())
+    })?;
 
     if guard.is_none() {
         *guard = Some(ReadPowerShellSession::new()?);
@@ -389,17 +394,18 @@ impl ReadPowerShellSession {
     fn new() -> Result<Self, SessionRunError> {
         let mut cmd = Command::new("powershell");
         cmd.args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy", "Bypass",
-                "-NoLogo",
-                "-NoExit",
-                "-Command",
-                "-",
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-NoLogo",
+            "-NoExit",
+            "-Command",
+            "-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
 
         #[cfg(target_os = "windows")]
         {
@@ -408,34 +414,38 @@ impl ReadPowerShellSession {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
 
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| SessionRunError::Infra(format!("Failed to start PowerShell read session: {}", e)))?;
+        let mut child = cmd.spawn().map_err(|e| {
+            SessionRunError::Infra(format!("Failed to start PowerShell read session: {}", e))
+        })?;
 
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| SessionRunError::Infra("PowerShell read session stdin was unavailable".to_string()))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| SessionRunError::Infra("PowerShell read session stdout was unavailable".to_string()))?;
-        let stderr = child
-            .stderr
-            .take()
-            .ok_or_else(|| SessionRunError::Infra("PowerShell read session stderr was unavailable".to_string()))?;
+        let stdin = child.stdin.take().ok_or_else(|| {
+            SessionRunError::Infra("PowerShell read session stdin was unavailable".to_string())
+        })?;
+        let stdout = child.stdout.take().ok_or_else(|| {
+            SessionRunError::Infra("PowerShell read session stdout was unavailable".to_string())
+        })?;
+        let stderr = child.stderr.take().ok_or_else(|| {
+            SessionRunError::Infra("PowerShell read session stderr was unavailable".to_string())
+        })?;
 
         let (tx, rx) = mpsc::channel();
         spawn_reader(stdout, tx.clone(), false);
         spawn_reader(stderr, tx, true);
 
-        let mut session = Self { child, stdin, events: rx };
+        let mut session = Self {
+            child,
+            stdin,
+            events: rx,
+        };
         session.bootstrap()?;
         Ok(session)
     }
 
     fn bootstrap(&mut self) -> Result<(), SessionRunError> {
-        let marker = format!("__FUZZY_PS_BOOT_{}__", SCRIPT_COUNTER.fetch_add(1, Ordering::Relaxed));
+        let marker = format!(
+            "__FUZZY_PS_BOOT_{}__",
+            SCRIPT_COUNTER.fetch_add(1, Ordering::Relaxed)
+        );
         let bootstrap = [
             "$ProgressPreference = 'SilentlyContinue'",
             "$ErrorActionPreference = 'Continue'",
@@ -475,15 +485,11 @@ Remove-Variable -Name __canopyParams
             script = script,
             error_marker = error_marker,
         );
-        let script_path = write_temp_script(&wrapped_script)
-            .map_err(SessionRunError::Infra)?;
+        let script_path = write_temp_script(&wrapped_script).map_err(SessionRunError::Infra)?;
         let invocation_line = session_invocation_line(&script_path, &params_arg);
 
         let result = (|| {
-            self.write_lines(&[
-                &invocation_line,
-                &format!("Write-Output '{}'", end_marker),
-            ])?;
+            self.write_lines(&[&invocation_line, &format!("Write-Output '{}'", end_marker)])?;
 
             let mut stdout_lines = Vec::new();
             let mut stderr_lines = Vec::new();
@@ -525,13 +531,19 @@ Remove-Variable -Name __canopyParams
             }
 
             if let Some(err) = script_error {
-                return Err(SessionRunError::Script(format!("PowerShell error: {}", err)));
+                return Err(SessionRunError::Script(format!(
+                    "PowerShell error: {}",
+                    err
+                )));
             }
 
             let stdout = stdout_lines.join("\n");
             let stderr = stderr_lines.join("\n");
             if stdout.trim().is_empty() && !stderr.trim().is_empty() {
-                return Err(SessionRunError::Script(format!("PowerShell error: {}", stderr)));
+                return Err(SessionRunError::Script(format!(
+                    "PowerShell error: {}",
+                    stderr
+                )));
             }
             if stdout.trim().is_empty() {
                 Ok("[]".to_string())
@@ -634,7 +646,12 @@ fn encode_session_params(params: &Value) -> Result<String, String> {
 fn parse_session_error(payload: &str) -> String {
     serde_json::from_str::<serde_json::Value>(payload)
         .ok()
-        .and_then(|value| value.get("message").and_then(|message| message.as_str()).map(str::to_string))
+        .and_then(|value| {
+            value
+                .get("message")
+                .and_then(|message| message.as_str())
+                .map(str::to_string)
+        })
         .unwrap_or_else(|| payload.to_string())
 }
 
@@ -659,12 +676,7 @@ fn decode_ps_output(bytes: &[u8]) -> String {
     // Heuristic for UTF-16LE with no BOM (common with redirected PowerShell output).
     let odd_byte_count = bytes.len() / 2;
     if odd_byte_count > 0 {
-        let odd_zeroes = bytes
-            .iter()
-            .skip(1)
-            .step_by(2)
-            .filter(|b| **b == 0)
-            .count();
+        let odd_zeroes = bytes.iter().skip(1).step_by(2).filter(|b| **b == 0).count();
         if odd_zeroes * 100 / odd_byte_count >= 30 {
             return decode_utf16_le(bytes);
         }
@@ -692,7 +704,6 @@ fn decode_utf16_be(bytes: &[u8]) -> String {
     }
     String::from_utf16_lossy(&units)
 }
-
 
 /// Values that would break out of a PowerShell string if they were ever
 /// interpolated into script text. Shared by the executor and command tests.
@@ -818,8 +829,7 @@ function Get-ADDomain { [CmdletBinding()] param($Server) Register-CanopyCall $My
 
     /// Appended after a script under test: prints the recorded calls on
     /// their own line.
-    pub const EMIT_CALLS: &str =
-        r#"[Console]::Out.WriteLine('CANOPY_CALLS:' + (ConvertTo-Json -InputObject $global:CanopyCalls.ToArray() -Depth 6 -Compress))"#;
+    pub const EMIT_CALLS: &str = r#"[Console]::Out.WriteLine('CANOPY_CALLS:' + (ConvertTo-Json -InputObject $global:CanopyCalls.ToArray() -Depth 6 -Compress))"#;
 
     pub fn test_creds() -> super::AdCredentials {
         super::AdCredentials {
@@ -906,7 +916,11 @@ foreach ($entry in $params.scripts.PSObject.Properties) {
             .expect("parser check runs");
         let value: serde_json::Value = serde_json::from_str(output.trim()).expect("parser output");
         assert_eq!(value["count"], scripts.len());
-        assert_eq!(value["failures"], serde_json::json!([]), "scripts failed to parse");
+        assert_eq!(
+            value["failures"],
+            serde_json::json!([]),
+            "scripts failed to parse"
+        );
     }
 }
 
@@ -930,7 +944,11 @@ mod tests {
         let text = String::from_utf8(stdin.to_vec()).expect("stdin is UTF-8");
         let mut parts = text.splitn(4, '\n');
         let fields = (0..3)
-            .map(|_| BASE64.decode(parts.next().expect("field")).expect("base64 field"))
+            .map(|_| {
+                BASE64
+                    .decode(parts.next().expect("field"))
+                    .expect("base64 field")
+            })
             .collect();
         let params = serde_json::from_str(parts.next().expect("json")).expect("json params");
         (fields, params)
@@ -948,7 +966,9 @@ mod tests {
         .expect("invocation");
 
         assert!(!invocation.script.contains(AWKWARD_PASSWORD));
-        assert!(!invocation.script.contains(&BASE64.encode(AWKWARD_PASSWORD.as_bytes())));
+        assert!(!invocation
+            .script
+            .contains(&BASE64.encode(AWKWARD_PASSWORD.as_bytes())));
         assert!(!invocation.script.contains("New\u{2018}Pass"));
         assert!(!invocation.script.contains("O\u{2019}Brien"));
         assert!(!invocation.script.contains("ConvertTo-SecureString"));
@@ -969,7 +989,8 @@ mod tests {
 
     #[test]
     fn json_params_never_carry_secrets() {
-        let stdin = build_stdin(Some(&test_creds()), Some("SecretNew1!"), &json!({})).expect("stdin");
+        let stdin =
+            build_stdin(Some(&test_creds()), Some("SecretNew1!"), &json!({})).expect("stdin");
         let text = String::from_utf8(stdin).unwrap();
         let json_part = text.splitn(4, '\n').nth(3).unwrap();
         assert_eq!(json_part, "{}");
@@ -1015,7 +1036,8 @@ mod tests {
 
     #[test]
     fn session_line_quotes_only_base64() {
-        let path = std::path::Path::new("C:\\Users\\O\u{2019}Brien's\\AppData\\Local\\Temp\\canopy_1.ps1");
+        let path =
+            std::path::Path::new("C:\\Users\\O\u{2019}Brien's\\AppData\\Local\\Temp\\canopy_1.ps1");
         let params = encode_session_params(&json!({ "v": 1 })).unwrap();
         let line = session_invocation_line(path, &params);
 
@@ -1041,11 +1063,22 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("test dir");
         let script = dir.join("probe.ps1");
         // UTF-8 BOM so Windows PowerShell 5.1 reads the file as UTF-8.
-        std::fs::write(&script, "\u{feff}param([string] $p) Write-Output ('ran:' + $p)").expect("probe");
+        std::fs::write(
+            &script,
+            "\u{feff}param([string] $p) Write-Output ('ran:' + $p)",
+        )
+        .expect("probe");
 
         let line = session_invocation_line(&script, "QUJD");
         let output = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &line])
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                &line,
+            ])
             .output()
             .expect("powershell runs");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1069,8 +1102,9 @@ mod tests {
 }} | ConvertTo-Json -Compress"#
         );
         let new_password = "N\u{201B}w; (p) `x` | & \"q\"";
-        let output = execute_ad_script_with_new_password(&test_creds(), &script, &json!({}), new_password)
-            .expect("PowerShell should run the elevated script");
+        let output =
+            execute_ad_script_with_new_password(&test_creds(), &script, &json!({}), new_password)
+                .expect("PowerShell should run the elevated script");
 
         let value: Value = serde_json::from_str(output.trim()).expect("JSON output");
         assert_eq!(value["user"], code_points(r"EXAMPLE\admin"));
@@ -1102,14 +1136,23 @@ mod tests {
             let value: Value = serde_json::from_str(output.trim())
                 .unwrap_or_else(|e| panic!("{label} returned non-JSON ({e}): {output}"));
             assert_eq!(value["values"], json!(expected), "{label} changed a value");
-            assert_eq!(value["nested"], expected[0], "{label} changed the nested value");
+            assert_eq!(
+                value["nested"], expected[0],
+                "{label} changed the nested value"
+            );
             assert!(!canary.exists(), "{label} executed a value as code");
         };
 
         check("read session", execute_ps_script(&script, &params));
         let fallback = build_file_invocation(None, None, &script, &params).expect("invocation");
-        check("one-shot", run_ps_via_file(&fallback.script, fallback.stdin));
-        check("elevated", execute_ad_script(&test_creds(), &script, &params));
+        check(
+            "one-shot",
+            run_ps_via_file(&fallback.script, fallback.stdin),
+        );
+        check(
+            "elevated",
+            execute_ad_script(&test_creds(), &script, &params),
+        );
         let _ = std::fs::remove_file(&canary);
     }
 }

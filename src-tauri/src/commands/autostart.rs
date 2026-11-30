@@ -54,9 +54,7 @@ fn task_manager_enabled(hkcu: &RegKey, value_name: &str) -> Option<bool> {
 }
 
 #[tauri::command]
-pub fn is_launch_at_startup_enabled(
-    #[cfg(windows)] app: AppHandle,
-) -> Result<bool, String> {
+pub fn is_launch_at_startup_enabled(#[cfg(windows)] app: AppHandle) -> Result<bool, String> {
     #[cfg(not(windows))]
     {
         Ok(false)
@@ -86,9 +84,7 @@ pub fn is_launch_at_startup_enabled(
 }
 
 #[tauri::command]
-pub fn enable_launch_at_startup(
-    #[cfg(windows)] app: AppHandle,
-) -> Result<(), String> {
+pub fn enable_launch_at_startup(#[cfg(windows)] app: AppHandle) -> Result<(), String> {
     #[cfg(not(windows))]
     {
         Ok(())
@@ -120,9 +116,7 @@ pub fn enable_launch_at_startup(
 }
 
 #[tauri::command]
-pub fn disable_launch_at_startup(
-    #[cfg(windows)] app: AppHandle,
-) -> Result<(), String> {
+pub fn disable_launch_at_startup(#[cfg(windows)] app: AppHandle) -> Result<(), String> {
     #[cfg(not(windows))]
     {
         Ok(())

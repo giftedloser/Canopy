@@ -1,10 +1,10 @@
 pub mod autostart;
-pub mod connection;
-pub mod users;
 pub mod computers;
+pub mod connection;
+pub mod directory;
 pub mod groups;
 pub mod reports;
-pub mod directory;
+pub mod users;
 
 #[cfg(test)]
 mod tests;

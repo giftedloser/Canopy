@@ -114,9 +114,7 @@ pub fn sanitize_sam(sam: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        sanitize_ad_filter, sanitize_dn, sanitize_ps_string, sanitize_sam,
-    };
+    use super::{sanitize_ad_filter, sanitize_dn, sanitize_ps_string, sanitize_sam};
 
     const AWKWARD: &str = "O'Connor \u{2018}\u{2019}\u{201A}\u{201B} (x); y | z & \"w\" `v` $(u)";
 
@@ -173,8 +171,8 @@ mod tests {
 
     #[test]
     fn sanitize_sam_allows_standard_account_names() {
-        let sanitized = sanitize_sam("svc_backup-user.01")
-            .expect("standard SAM account names should pass");
+        let sanitized =
+            sanitize_sam("svc_backup-user.01").expect("standard SAM account names should pass");
         assert_eq!(sanitized, "svc_backup-user.01");
     }
 

@@ -14,31 +14,70 @@ fn all_scripts() -> Vec<(&'static str, String)> {
         ("get_users", users::get_users_script()),
         ("get_user_detail", users::GET_USER_DETAIL_SCRIPT.to_string()),
         ("get_user_groups", users::GET_USER_GROUPS_SCRIPT.to_string()),
-        ("reset_user_password", users::RESET_PASSWORD_SCRIPT.to_string()),
+        (
+            "reset_user_password",
+            users::RESET_PASSWORD_SCRIPT.to_string(),
+        ),
         ("unlock_user", users::UNLOCK_USER_SCRIPT.to_string()),
         ("toggle_user", users::TOGGLE_USER_SCRIPT.to_string()),
         ("create_user", users::CREATE_USER_SCRIPT.to_string()),
         ("update_user", users::UPDATE_USER_SCRIPT.to_string()),
         ("move_user", users::MOVE_USER_SCRIPT.to_string()),
         ("get_computers", computers::get_computers_script()),
-        ("get_computer_detail", computers::GET_COMPUTER_DETAIL_SCRIPT.to_string()),
-        ("get_computer_groups", computers::GET_COMPUTER_GROUPS_SCRIPT.to_string()),
-        ("toggle_computer", computers::TOGGLE_COMPUTER_SCRIPT.to_string()),
+        (
+            "get_computer_detail",
+            computers::GET_COMPUTER_DETAIL_SCRIPT.to_string(),
+        ),
+        (
+            "get_computer_groups",
+            computers::GET_COMPUTER_GROUPS_SCRIPT.to_string(),
+        ),
+        (
+            "toggle_computer",
+            computers::TOGGLE_COMPUTER_SCRIPT.to_string(),
+        ),
         ("move_computer", computers::MOVE_COMPUTER_SCRIPT.to_string()),
         ("get_groups", groups::get_groups_script()),
-        ("get_group_member_counts", groups::get_group_member_counts_script()),
-        ("get_group_members", groups::GET_GROUP_MEMBERS_SCRIPT.to_string()),
-        ("add_group_member", groups::ADD_GROUP_MEMBER_SCRIPT.to_string()),
-        ("remove_group_member", groups::REMOVE_GROUP_MEMBER_SCRIPT.to_string()),
+        (
+            "get_group_member_counts",
+            groups::get_group_member_counts_script(),
+        ),
+        (
+            "get_group_members",
+            groups::GET_GROUP_MEMBERS_SCRIPT.to_string(),
+        ),
+        (
+            "add_group_member",
+            groups::ADD_GROUP_MEMBER_SCRIPT.to_string(),
+        ),
+        (
+            "remove_group_member",
+            groups::REMOVE_GROUP_MEMBER_SCRIPT.to_string(),
+        ),
         ("create_group", groups::CREATE_GROUP_SCRIPT.to_string()),
-        ("test_connection", connection::TEST_CONNECTION_SCRIPT.to_string()),
-        ("get_dashboard_stats", connection::DASHBOARD_STATS_SCRIPT.to_string()),
-        ("get_computer_os_breakdown", connection::COMPUTER_OS_BREAKDOWN_SCRIPT.to_string()),
+        (
+            "test_connection",
+            connection::TEST_CONNECTION_SCRIPT.to_string(),
+        ),
+        (
+            "get_dashboard_stats",
+            connection::DASHBOARD_STATS_SCRIPT.to_string(),
+        ),
+        (
+            "get_computer_os_breakdown",
+            connection::COMPUTER_OS_BREAKDOWN_SCRIPT.to_string(),
+        ),
         ("get_ou_tree", directory::GET_OU_TREE_SCRIPT.to_string()),
-        ("get_ou_contents", directory::GET_OU_CONTENTS_SCRIPT.to_string()),
+        (
+            "get_ou_contents",
+            directory::GET_OU_CONTENTS_SCRIPT.to_string(),
+        ),
     ];
     for report_type in reports::REPORT_TYPES {
-        scripts.push((report_type, reports::report_script(report_type).expect("known report")));
+        scripts.push((
+            report_type,
+            reports::report_script(report_type).expect("known report"),
+        ));
     }
     scripts
 }
@@ -46,7 +85,10 @@ fn all_scripts() -> Vec<(&'static str, String)> {
 #[test]
 fn every_report_type_has_a_script() {
     for report_type in reports::REPORT_TYPES {
-        assert!(reports::report_script(report_type).is_some(), "{report_type}");
+        assert!(
+            reports::report_script(report_type).is_some(),
+            "{report_type}"
+        );
     }
     assert!(reports::report_script("not_a_report").is_none());
 }
@@ -54,9 +96,25 @@ fn every_report_type_has_a_script() {
 #[test]
 fn scripts_hold_no_format_placeholders() {
     for (name, script) in all_scripts() {
-        assert!(!script.contains("{{"), "{name} still has an escaped format brace");
-        for placeholder in ["{server}", "{sam}", "{name}", "{ou}", "{pw}", "{filter}", "{ous}", "{s}", "{helpers}"] {
-            assert!(!script.contains(placeholder), "{name} still has {placeholder}");
+        assert!(
+            !script.contains("{{"),
+            "{name} still has an escaped format brace"
+        );
+        for placeholder in [
+            "{server}",
+            "{sam}",
+            "{name}",
+            "{ou}",
+            "{pw}",
+            "{filter}",
+            "{ous}",
+            "{s}",
+            "{helpers}",
+        ] {
+            assert!(
+                !script.contains(placeholder),
+                "{name} still has {placeholder}"
+            );
         }
     }
 }
@@ -173,7 +231,14 @@ fn create_user_accepts_any_password_character() {
     // The password never passes through the sanitizer; only shape-checked
     // fields do, and they accept the same characters.
     let params = users::create_user_params(
-        "dc1", "new.user", "A; B | C & \"D\" `E` \u{2019}", "F", "G", None, None, None,
+        "dc1",
+        "new.user",
+        "A; B | C & \"D\" `E` \u{2019}",
+        "F",
+        "G",
+        None,
+        None,
+        None,
         "OU=Staff,DC=example,DC=com",
     )
     .expect("hostile text is accepted as data");
@@ -210,7 +275,10 @@ fn move_user_sends_the_target_ou_as_data() {
     assert_eq!(calls[0]["command"], "Get-ADUser");
     assert_eq!(calls[0]["Identity"], text("jdoe"));
     assert_eq!(calls[1]["command"], "Move-ADObject");
-    assert_eq!(calls[1]["Identity"], text("CN=stubuser,OU=Stub,DC=example,DC=com"));
+    assert_eq!(
+        calls[1]["Identity"],
+        text("CN=stubuser,OU=Stub,DC=example,DC=com")
+    );
     assert_eq!(calls[1]["TargetPath"], text(&target));
     assert_eq!(calls[1]["Credential"], CREDENTIAL);
     assert!(!canary.exists());
@@ -343,20 +411,43 @@ fn group_and_computer_search_send_terms_as_data() {
     let hostile = hostile_values(&canary);
 
     let group_params = groups::get_groups_params(
-        "dc1".to_string(), Some(hostile[1].clone()), None, None, None, None, None, None, None,
+        "dc1".to_string(),
+        Some(hostile[1].clone()),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
     )
     .expect("group params");
     let (group_output, group_calls) = run_read(&groups::get_groups_script(), &group_params);
     assert_eq!(parse_json(&group_output)["total"], 1);
-    assert_eq!(group_calls[0]["terms"], json!([text(&format!("*{}*", hostile[1]))]));
+    assert_eq!(
+        group_calls[0]["terms"],
+        json!([text(&format!("*{}*", hostile[1]))])
+    );
 
     let computer_params = computers::get_computers_params(
-        "dc1".to_string(), Some(hostile[3].clone()), None, None, None, None, None, Some(true), Some(true),
+        "dc1".to_string(),
+        Some(hostile[3].clone()),
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(true),
+        Some(true),
     )
     .expect("computer params");
-    let (computer_output, computer_calls) = run_read(&computers::get_computers_script(), &computer_params);
+    let (computer_output, computer_calls) =
+        run_read(&computers::get_computers_script(), &computer_params);
     assert_eq!(parse_json(&computer_output)["total"], 1);
-    assert_eq!(computer_calls[0]["terms"], json!([text(&format!("*{}*", hostile[3]))]));
+    assert_eq!(
+        computer_calls[0]["terms"],
+        json!([text(&format!("*{}*", hostile[3]))])
+    );
     assert!(!canary.exists());
 }
 
@@ -372,11 +463,23 @@ fn read_scripts_run_against_stubs() {
     for scopes in [json!([]), json!([scope.clone()])] {
         let scoped = json!({ "server": "dc1", "ouScopes": scopes });
         let mut cases: Vec<(String, String, Value)> = vec![
-            ("dashboard".into(), connection::DASHBOARD_STATS_SCRIPT.into(), scoped.clone()),
-            ("os breakdown".into(), connection::COMPUTER_OS_BREAKDOWN_SCRIPT.into(), scoped.clone()),
+            (
+                "dashboard".into(),
+                connection::DASHBOARD_STATS_SCRIPT.into(),
+                scoped.clone(),
+            ),
+            (
+                "os breakdown".into(),
+                connection::COMPUTER_OS_BREAKDOWN_SCRIPT.into(),
+                scoped.clone(),
+            ),
         ];
         for report_type in reports::REPORT_TYPES {
-            cases.push((report_type.into(), reports::report_script(report_type).unwrap(), scoped.clone()));
+            cases.push((
+                report_type.into(),
+                reports::report_script(report_type).unwrap(),
+                scoped.clone(),
+            ));
         }
         for (name, script, params) in cases {
             let (output, _) = run_read(&script, &params);
@@ -386,15 +489,51 @@ fn read_scripts_run_against_stubs() {
     }
 
     let single = vec![
-        ("connection", connection::TEST_CONNECTION_SCRIPT.to_string(), json!({ "serverOverride": hostile[1] })),
-        ("ou tree", directory::GET_OU_TREE_SCRIPT.to_string(), json!({ "server": "dc1" })),
-        ("ou contents", directory::GET_OU_CONTENTS_SCRIPT.to_string(), json!({ "server": "dc1", "ouDn": scope })),
-        ("user detail", users::GET_USER_DETAIL_SCRIPT.to_string(), json!({ "server": "dc1", "sam": "jdoe" })),
-        ("user groups", users::GET_USER_GROUPS_SCRIPT.to_string(), json!({ "server": "dc1", "sam": "jdoe" })),
-        ("computer detail", computers::GET_COMPUTER_DETAIL_SCRIPT.to_string(), json!({ "server": "dc1", "name": "PC-01" })),
-        ("computer groups", computers::GET_COMPUTER_GROUPS_SCRIPT.to_string(), json!({ "server": "dc1", "name": "PC-01" })),
-        ("group members", groups::GET_GROUP_MEMBERS_SCRIPT.to_string(), json!({ "server": "dc1", "groupName": hostile[2] })),
-        ("member counts", groups::get_group_member_counts_script(), json!({ "server": "dc1", "groupDns": [scope] })),
+        (
+            "connection",
+            connection::TEST_CONNECTION_SCRIPT.to_string(),
+            json!({ "serverOverride": hostile[1] }),
+        ),
+        (
+            "ou tree",
+            directory::GET_OU_TREE_SCRIPT.to_string(),
+            json!({ "server": "dc1" }),
+        ),
+        (
+            "ou contents",
+            directory::GET_OU_CONTENTS_SCRIPT.to_string(),
+            json!({ "server": "dc1", "ouDn": scope }),
+        ),
+        (
+            "user detail",
+            users::GET_USER_DETAIL_SCRIPT.to_string(),
+            json!({ "server": "dc1", "sam": "jdoe" }),
+        ),
+        (
+            "user groups",
+            users::GET_USER_GROUPS_SCRIPT.to_string(),
+            json!({ "server": "dc1", "sam": "jdoe" }),
+        ),
+        (
+            "computer detail",
+            computers::GET_COMPUTER_DETAIL_SCRIPT.to_string(),
+            json!({ "server": "dc1", "name": "PC-01" }),
+        ),
+        (
+            "computer groups",
+            computers::GET_COMPUTER_GROUPS_SCRIPT.to_string(),
+            json!({ "server": "dc1", "name": "PC-01" }),
+        ),
+        (
+            "group members",
+            groups::GET_GROUP_MEMBERS_SCRIPT.to_string(),
+            json!({ "server": "dc1", "groupName": hostile[2] }),
+        ),
+        (
+            "member counts",
+            groups::get_group_member_counts_script(),
+            json!({ "server": "dc1", "groupDns": [scope] }),
+        ),
     ];
     for (name, script, params) in single {
         let (output, calls) = run_read(&script, &params);
@@ -403,8 +542,10 @@ fn read_scripts_run_against_stubs() {
         assert!(!canary.exists(), "{name} executed a value as code");
     }
 
-    let (connection_output, connection_calls) =
-        run_read(connection::TEST_CONNECTION_SCRIPT, &json!({ "serverOverride": hostile[1] }));
+    let (connection_output, connection_calls) = run_read(
+        connection::TEST_CONNECTION_SCRIPT,
+        &json!({ "serverOverride": hostile[1] }),
+    );
     assert_eq!(parse_json(&connection_output)["DNSRoot"], "example.com");
     assert_eq!(connection_calls[0]["Server"], text(&hostile[1]));
 }

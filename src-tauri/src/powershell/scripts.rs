@@ -55,11 +55,15 @@ for ($i = 0; $i -lt @($params.terms).Count; $i++) {{
         let value: Value = serde_json::from_str(output.trim()).expect("JSON output");
         let filter = value["filter"].as_str().expect("filter string");
 
-        assert!(filter.starts_with("Name -like $canopySearchTerm0 -or Description -like $canopySearchTerm0"));
+        assert!(filter
+            .starts_with("Name -like $canopySearchTerm0 -or Description -like $canopySearchTerm0"));
         assert!(filter
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '$'));
-        let expected: Vec<String> = terms.iter().map(|t| code_points(&format!("*{t}*"))).collect();
+        let expected: Vec<String> = terms
+            .iter()
+            .map(|t| code_points(&format!("*{t}*")))
+            .collect();
         assert_eq!(value["held"], json!(expected));
         assert!(!canary.exists());
     }
@@ -67,9 +71,8 @@ for ($i = 0; $i -lt @($params.terms).Count; $i++) {{
     #[cfg(windows)]
     #[test]
     fn search_filter_without_terms_matches_everything() {
-        let script = format!(
-            "{SEARCH_FILTER_HELPER}\nNew-CanopySearchFilter @($params.terms) @('Name')"
-        );
+        let script =
+            format!("{SEARCH_FILTER_HELPER}\nNew-CanopySearchFilter @($params.terms) @('Name')");
         let output = execute_ps_script(&script, &json!({ "terms": [] })).expect("script runs");
         assert_eq!(output.trim(), "*");
     }
