@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [1.0.4] - 2026-11-30
 
 ### Security
 - The elevated admin password no longer appears in script text, temp files or PowerShell logs. PowerShell reads it from standard input and builds the credential itself, so script block and module logging cannot record it (C1)
@@ -10,11 +10,19 @@ All notable changes to this project will be documented in this file.
 - Added a content security policy and removed the unused shell `open` and `execute` permissions (C3)
 - Updated dependencies with security fixes, including react-router, vite, postcss, quick-xml, cookie, url, anyhow and tokio
 
+### Added
+- Fictional Lakeside Outfitters directory for browser development and README screenshots; production builds exclude demo data
+- Windows CI runs Rust tests, formatting checks and strict Clippy, including the PowerShell regression tests
+
 ### Fixed
+- Report tables display formatted date and time instead of Windows PowerShell `/Date(...)/` values
+- Resolved the Zod oversized-collection validation advisory (GHSA-mrhx-c7xc-m3w5) by updating to 4.6.7
+- Formatted Rust sources and resolved strict Clippy findings
 - New-user and reset passwords can contain any character, including `;`, `|`, `&`, `"` and backticks
 - Temp scripts use the `canopy_` prefix instead of `fuzzydir_`
 
 ### Changed
+- Set LoserLabs LLC as the package author, installer publisher and copyright holder
 - Plus Jakarta Sans, JetBrains Mono and Comforter now ship inside the app instead of loading from cdn.jsdelivr.net and fonts.gstatic.com, so the content security policy can block remote fonts. Their SIL Open Font License texts ship in `licenses/fonts`
 
 ## [1.0.3] - 2026-04-15

@@ -1,6 +1,6 @@
 [package]
 name = "canopy"
-version = "1.0.3"
+version = "1.0.4"
 description = "Windows-native Active Directory management desktop app built with Tauri, React, and Rust."
 authors = ["LoserLabs LLC"]
 edition = "2021"
