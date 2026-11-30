@@ -167,6 +167,8 @@ pub(crate) fn get_groups_params(
     Ok(params)
 }
 
+// Tauri commands take their arguments flat.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn get_groups(
     server: String,
@@ -308,6 +310,8 @@ if ($null -ne $params.description) {
 New-ADGroup @newGroup
 @{ success = $true; message = 'Group created successfully' } | ConvertTo-Json"#;
 
+// Tauri commands take their arguments flat.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn create_group(
     domain: String,

@@ -675,18 +675,16 @@ fn decode_ps_output(bytes: &[u8]) -> String {
 
     // Heuristic for UTF-16LE with no BOM (common with redirected PowerShell output).
     let odd_byte_count = bytes.len() / 2;
-    if odd_byte_count > 0 {
-        let odd_zeroes = bytes.iter().skip(1).step_by(2).filter(|b| **b == 0).count();
-        if odd_zeroes * 100 / odd_byte_count >= 30 {
-            return decode_utf16_le(bytes);
-        }
+    let odd_zeroes = bytes.iter().skip(1).step_by(2).filter(|b| **b == 0).count();
+    if (odd_zeroes * 100).checked_div(odd_byte_count).unwrap_or(0) >= 30 {
+        return decode_utf16_le(bytes);
     }
 
     String::from_utf8_lossy(bytes).to_string()
 }
 
 fn decode_utf16_le(bytes: &[u8]) -> String {
-    let mut units = Vec::with_capacity((bytes.len() + 1) / 2);
+    let mut units = Vec::with_capacity(bytes.len().div_ceil(2));
     for chunk in bytes.chunks(2) {
         let lo = chunk[0];
         let hi = if chunk.len() > 1 { chunk[1] } else { 0 };
@@ -696,7 +694,7 @@ fn decode_utf16_le(bytes: &[u8]) -> String {
 }
 
 fn decode_utf16_be(bytes: &[u8]) -> String {
-    let mut units = Vec::with_capacity((bytes.len() + 1) / 2);
+    let mut units = Vec::with_capacity(bytes.len().div_ceil(2));
     for chunk in bytes.chunks(2) {
         let hi = chunk[0];
         let lo = if chunk.len() > 1 { chunk[1] } else { 0 };

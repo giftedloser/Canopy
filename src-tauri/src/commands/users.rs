@@ -193,6 +193,8 @@ pub(crate) fn get_users_params(
     Ok(params)
 }
 
+// Tauri commands take their arguments flat.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn get_users(
     server: String,
@@ -457,6 +459,8 @@ pub(crate) fn create_user_params(
     }))
 }
 
+// Tauri commands take their arguments flat.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn create_user(
     domain: String,

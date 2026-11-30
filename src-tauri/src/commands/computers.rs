@@ -126,6 +126,8 @@ pub(crate) fn get_computers_params(
     Ok(params)
 }
 
+// Tauri commands take their arguments flat.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn get_computers(
     server: String,
