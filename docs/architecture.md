@@ -30,7 +30,7 @@ Primary backend responsibilities:
 - Discover and validate the Active Directory connection context
 - Run read-only PowerShell directory queries
 - Gate write operations behind explicit credentials
-- Sanitize inputs before PowerShell command construction
+- Validate input shape and pass every value to PowerShell as JSON data, never as script text
 - Return JSON payloads that the frontend can parse consistently
 
 ## Read Path
@@ -38,7 +38,7 @@ Primary backend responsibilities:
 The read path is optimized for low-friction access:
 
 1. The frontend calls a Tauri command with the selected domain controller context.
-2. The backend sanitizes user input.
+2. The backend validates input shape and sends the values to a fixed PowerShell script as one JSON object.
 3. Read-only PowerShell commands run through a shared session to avoid per-read process startup cost.
 4. If the shared read session fails, the backend falls back to the original isolated one-shot execution path.
 5. Results are returned as JSON and cached with bounded TTLs based on query type.

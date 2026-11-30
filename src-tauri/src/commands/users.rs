@@ -1,4 +1,10 @@
-use crate::powershell::{executor::{self, AdCredentials}, sanitizer};
+use serde_json::{json, Map, Value};
+
+use crate::powershell::{
+    executor::{self, AdCredentials},
+    sanitizer,
+    scripts::SEARCH_FILTER_HELPER,
+};
 
 fn build_user_search_terms(search_term: &str) -> Vec<String> {
     let trimmed = search_term.trim();
@@ -28,8 +34,97 @@ fn build_user_search_terms(search_term: &str) -> Vec<String> {
     terms
 }
 
-#[tauri::command]
-pub async fn get_users(
+pub(crate) const GET_USERS_SCRIPT: &str = r#"function Get-UserSortValue([object] $user) {
+    switch ([string]$params.sortBy) {
+        'SamAccountName' { return [string]$user.SamAccountName }
+        'Description' { return [string]$user.Description }
+        'Department' { return [string]$user.Department }
+        'Enabled' { return if ($user.Enabled) { 1 } else { 0 } }
+        'LastLogonDate' {
+            if ($user.LastLogonDate) {
+                return ([datetime]$user.LastLogonDate).Ticks
+            }
+            return [long]::MinValue
+        }
+        default {
+            return [string]($(if ($user.DisplayName) { $user.DisplayName } else { $user.Name }))
+        }
+    }
+}
+
+$server = [string]$params.server
+$properties = @('DisplayName','EmailAddress','Department','Title','Enabled','LockedOut','LastLogonDate','WhenCreated','DistinguishedName','SamAccountName','Description','EmployeeNumber')
+$selectProperties = @('Name','SamAccountName','DisplayName','EmailAddress','Department','Title','Enabled','LockedOut','LastLogonDate','WhenCreated','DistinguishedName','Description','EmployeeNumber')
+$searchProperties = if ($params.lookupMode) {
+    @('Name','DisplayName','SamAccountName','UserPrincipalName','EmployeeNumber')
+} else {
+    @('Name','DisplayName','SamAccountName','UserPrincipalName','EmailAddress','EmployeeNumber','Description')
+}
+
+$searchTerms = @($params.searchTerms)
+$filter = if ($searchTerms.Count -gt 0) {
+    New-CanopySearchFilter $searchTerms $searchProperties
+} elseif (-not [string]::IsNullOrEmpty([string]$params.customFilter)) {
+    [string]$params.customFilter
+} else {
+    '*'
+}
+
+$ouScopes = @($params.ouScopes)
+if ($ouScopes.Count -gt 0) {
+    $results = @()
+    foreach ($base in $ouScopes) {
+        $results += Get-ADUser -Filter $filter -Server $server -SearchBase $base -SearchScope Subtree -Properties $properties
+    }
+    $results = @($results | Sort-Object DistinguishedName -Unique)
+} else {
+    $results = @(Get-ADUser -Filter $filter -Server $server -Properties $properties)
+}
+
+switch ([string]$params.statusFilter) {
+    'enabled' { $results = @($results | Where-Object { $_.Enabled }) }
+    'disabled' { $results = @($results | Where-Object { -not $_.Enabled }) }
+    'locked' { $results = @($results | Where-Object { $_.LockedOut }) }
+}
+
+$sortDesc = [bool]$params.sortDesc
+$sorted = @($results | Sort-Object -Property @(
+    @{ Expression = { Get-UserSortValue $_ }; Descending = $sortDesc },
+    @{ Expression = { [string]$_.Name }; Descending = $false }
+))
+$total = $sorted.Count
+$page = [int]$params.page
+$pageSize = [int]$params.pageSize
+$skip = [int]$params.skip
+if ([bool]$params.fetchAll) {
+    $pageItems = @($sorted)
+    $pageCount = if ($total -eq 0) { 0 } else { 1 }
+    $pageOut = 1
+    $pageSizeOut = if ($total -eq 0) { 0 } else { $total }
+    $hasMore = $false
+} else {
+    $pageItems = if ($skip -lt $total) { @($sorted | Select-Object -Skip $skip -First $pageSize) } else { @() }
+    $pageCount = if ($total -eq 0) { 0 } else { [int][Math]::Ceiling($total / [double]$pageSize) }
+    $pageOut = $page
+    $pageSizeOut = $pageSize
+    $hasMore = (($page * $pageSize) -lt $total)
+}
+
+@{
+    items = @($pageItems | Select-Object -Property $selectProperties)
+    total = $total
+    page = $pageOut
+    page_size = $pageSizeOut
+    page_count = $pageCount
+    has_more = $hasMore
+} | ConvertTo-Json -Depth 4"#;
+
+pub(crate) fn get_users_script() -> String {
+    format!("{}\n{}", SEARCH_FILTER_HELPER, GET_USERS_SCRIPT)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn get_users_params(
     server: String,
     filter: Option<String>,
     search: Option<String>,
@@ -40,20 +135,14 @@ pub async fn get_users(
     sort_dir: Option<String>,
     fetch_all: Option<bool>,
     lookup_mode: Option<bool>,
-) -> Result<String, String> {
-    let server = server.trim().to_string();
-    if server.is_empty() {
-        return Err("Server is required".to_string());
-    }
-    let srv = sanitizer::sanitize_ps_string(&server)?;
+) -> Result<Value, String> {
+    let srv = sanitizer::sanitize_server(&server)?;
     let page = page.unwrap_or(1).max(1);
     let page_size = page_size.unwrap_or(100).clamp(25, 200);
     let fetch_all = fetch_all.unwrap_or(false);
     let lookup_mode = lookup_mode.unwrap_or(false);
     let skip = (page - 1) * page_size;
 
-    let props = "DisplayName,EmailAddress,Department,Title,Enabled,LockedOut,LastLogonDate,WhenCreated,DistinguishedName,SamAccountName,Description,EmployeeNumber";
-    let select = "Name,SamAccountName,DisplayName,EmailAddress,Department,Title,Enabled,LockedOut,LastLogonDate,WhenCreated,DistinguishedName,Description,EmployeeNumber";
     let sort_prop = match sort_by.as_deref() {
         Some("SamAccountName") => "SamAccountName",
         Some("Description") => "Description",
@@ -71,281 +160,143 @@ pub async fn get_users(
         _ => "",
     };
 
-    let filter_expr = if let Some(ref search_term) = search {
-        let terms = build_user_search_terms(search_term);
-        if terms.is_empty() {
-            "*".to_string()
-        } else {
-            let mut clauses = Vec::new();
-            for term in terms {
-                let safe = sanitizer::sanitize_ps_string(&term)?;
-                if lookup_mode {
-                    clauses.push(format!(
-                        "Name -like '*{safe}*' -or DisplayName -like '*{safe}*' -or SamAccountName -like '*{safe}*' -or UserPrincipalName -like '*{safe}*' -or EmployeeNumber -like '*{safe}*'"
-                    ));
-                } else {
-                    clauses.push(format!(
-                        "Name -like '*{safe}*' -or DisplayName -like '*{safe}*' -or SamAccountName -like '*{safe}*' -or UserPrincipalName -like '*{safe}*' -or EmailAddress -like '*{safe}*' -or EmployeeNumber -like '*{safe}*' -or Description -like '*{safe}*'"
-                    ));
-                }
-            }
-            format!("\"{}\"", clauses.join(" -or "))
+    let mut search_terms = Vec::new();
+    let mut custom_filter = String::new();
+    if let Some(ref search_term) = search {
+        for term in build_user_search_terms(search_term) {
+            search_terms.push(sanitizer::sanitize_ps_string(&term)?);
         }
     } else if let Some(ref f) = filter {
-        if f == "enabled" || f == "disabled" || f == "locked" {
-            "*".to_string()
-        } else {
-        let filt = sanitizer::sanitize_ad_filter(f)?;
-        format!("'{}'", filt)
-        }
-    } else {
-        "*".to_string()
-    };
-
-    // When OU scopes are provided, query each OU with -SearchBase
-    if let Some(ref scopes) = ou_scopes {
-        if !scopes.is_empty() {
-            let mut ou_parts = Vec::new();
-            for scope in scopes {
-                let safe = sanitizer::sanitize_dn(scope)?;
-                ou_parts.push(format!("'{}'", safe));
-            }
-            let script = format!(
-                r#"function Get-UserSortValue([object] $user) {{
-    switch ('{sort_prop}') {{
-        'SamAccountName' {{ return [string]$user.SamAccountName }}
-        'Description' {{ return [string]$user.Description }}
-        'Department' {{ return [string]$user.Department }}
-        'Enabled' {{ return if ($user.Enabled) {{ 1 }} else {{ 0 }} }}
-        'LastLogonDate' {{
-            if ($user.LastLogonDate) {{
-                return ([datetime]$user.LastLogonDate).Ticks
-            }}
-            return [long]::MinValue
-        }}
-        default {{
-            return [string]($(if ($user.DisplayName) {{ $user.DisplayName }} else {{ $user.Name }}))
-        }}
-    }}
-}}
-
-$results = @()
-foreach ($base in @({ous})) {{
-    $results += Get-ADUser -Filter {filter} -Server '{server}' -SearchBase $base -SearchScope Subtree -Properties {props}
-}}
-$results = @($results | Sort-Object DistinguishedName -Unique)
-
-if ('{status_filter}' -eq 'enabled') {{
-    $results = @($results | Where-Object {{ $_.Enabled }})
-}} elseif ('{status_filter}' -eq 'disabled') {{
-    $results = @($results | Where-Object {{ -not $_.Enabled }})
-}} elseif ('{status_filter}' -eq 'locked') {{
-    $results = @($results | Where-Object {{ $_.LockedOut }})
-}}
-
-$sorted = @($results | Sort-Object -Property @(
-    @{{ Expression = {{ Get-UserSortValue $_ }}; Descending = {sort_desc} }},
-    @{{ Expression = {{ [string]$_.Name }}; Descending = $false }}
-))
-$total = $sorted.Count
-$useAll = {fetch_all}
-if ($useAll) {{
-    $pageItems = @($sorted)
-    $pageCount = if ($total -eq 0) {{ 0 }} else {{ 1 }}
-    $pageOut = 1
-    $pageSizeOut = if ($total -eq 0) {{ 0 }} else {{ $total }}
-    $hasMore = $false
-}} else {{
-    $pageItems = if ({skip} -lt $total) {{ @($sorted | Select-Object -Skip {skip} -First {page_size}) }} else {{ @() }}
-    $pageCount = if ($total -eq 0) {{ 0 }} else {{ [int][Math]::Ceiling($total / [double]{page_size}) }}
-    $pageOut = {page}
-    $pageSizeOut = {page_size}
-    $hasMore = (({page} * {page_size}) -lt $total)
-}}
-
-@{{
-    items = @($pageItems | Select-Object {select})
-    total = $total
-    page = $pageOut
-    page_size = $pageSizeOut
-    page_count = $pageCount
-    has_more = $hasMore
-}} | ConvertTo-Json -Depth 4"#,
-                ous = ou_parts.join(","),
-                filter = filter_expr,
-                server = srv,
-                props = props,
-                select = select,
-                status_filter = status_filter,
-                sort_prop = sort_prop,
-                sort_desc = if sort_desc { "$true" } else { "$false" },
-                fetch_all = if fetch_all { "$true" } else { "$false" },
-                skip = skip,
-                page = page,
-                page_size = page_size,
-            );
-            return executor::execute_ps_script(&script);
+        if status_filter.is_empty() {
+            custom_filter = sanitizer::sanitize_ad_filter(f)?;
         }
     }
 
-    let script = format!(
-        r#"function Get-UserSortValue([object] $user) {{
-    switch ('{sort_prop}') {{
-        'SamAccountName' {{ return [string]$user.SamAccountName }}
-        'Description' {{ return [string]$user.Description }}
-        'Department' {{ return [string]$user.Department }}
-        'Enabled' {{ return if ($user.Enabled) {{ 1 }} else {{ 0 }} }}
-        'LastLogonDate' {{
-            if ($user.LastLogonDate) {{
-                return ([datetime]$user.LastLogonDate).Ticks
-            }}
-            return [long]::MinValue
-        }}
-        default {{
-            return [string]($(if ($user.DisplayName) {{ $user.DisplayName }} else {{ $user.Name }}))
-        }}
-    }}
-}}
+    let params = json!({
+        "server": srv,
+        "searchTerms": search_terms,
+        "customFilter": custom_filter,
+        "lookupMode": lookup_mode,
+        "ouScopes": sanitizer::sanitize_ou_scopes(ou_scopes)?,
+        "statusFilter": status_filter,
+        "sortBy": sort_prop,
+        "sortDesc": sort_desc,
+        "fetchAll": fetch_all,
+        "skip": skip,
+        "page": page,
+        "pageSize": page_size,
+    });
 
-$results = @(Get-ADUser -Filter {filter} -Server '{server}' -Properties {props})
-
-if ('{status_filter}' -eq 'enabled') {{
-    $results = @($results | Where-Object {{ $_.Enabled }})
-}} elseif ('{status_filter}' -eq 'disabled') {{
-    $results = @($results | Where-Object {{ -not $_.Enabled }})
-}} elseif ('{status_filter}' -eq 'locked') {{
-    $results = @($results | Where-Object {{ $_.LockedOut }})
-}}
-
-$sorted = @($results | Sort-Object -Property @(
-    @{{ Expression = {{ Get-UserSortValue $_ }}; Descending = {sort_desc} }},
-    @{{ Expression = {{ [string]$_.Name }}; Descending = $false }}
-))
-$total = $sorted.Count
-$useAll = {fetch_all}
-if ($useAll) {{
-    $pageItems = @($sorted)
-    $pageCount = if ($total -eq 0) {{ 0 }} else {{ 1 }}
-    $pageOut = 1
-    $pageSizeOut = if ($total -eq 0) {{ 0 }} else {{ $total }}
-    $hasMore = $false
-}} else {{
-    $pageItems = if ({skip} -lt $total) {{ @($sorted | Select-Object -Skip {skip} -First {page_size}) }} else {{ @() }}
-    $pageCount = if ($total -eq 0) {{ 0 }} else {{ [int][Math]::Ceiling($total / [double]{page_size}) }}
-    $pageOut = {page}
-    $pageSizeOut = {page_size}
-    $hasMore = (({page} * {page_size}) -lt $total)
-}}
-
-@{{
-    items = @($pageItems | Select-Object {select})
-    total = $total
-    page = $pageOut
-    page_size = $pageSizeOut
-    page_count = $pageCount
-    has_more = $hasMore
-}} | ConvertTo-Json -Depth 4"#,
-        filter = filter_expr,
-        server = srv,
-        props = props,
-        select = select,
-        status_filter = status_filter,
-        sort_prop = sort_prop,
-        sort_desc = if sort_desc { "$true" } else { "$false" },
-        fetch_all = if fetch_all { "$true" } else { "$false" },
-        skip = skip,
-        page = page,
-        page_size = page_size,
-    );
-
-    executor::execute_ps_script(&script)
+    Ok(params)
 }
+
+#[tauri::command]
+pub async fn get_users(
+    server: String,
+    filter: Option<String>,
+    search: Option<String>,
+    ou_scopes: Option<Vec<String>>,
+    page: Option<u32>,
+    page_size: Option<u32>,
+    sort_by: Option<String>,
+    sort_dir: Option<String>,
+    fetch_all: Option<bool>,
+    lookup_mode: Option<bool>,
+) -> Result<String, String> {
+    let params = get_users_params(server, filter, search, ou_scopes, page, page_size, sort_by, sort_dir, fetch_all, lookup_mode)?;
+    executor::execute_ps_script(&get_users_script(), &params)
+}
+
+pub(crate) const GET_USER_DETAIL_SCRIPT: &str = r#"$user = Get-ADUser -Identity ([string]$params.sam) -Server ([string]$params.server) -Properties GivenName,Surname,EmailAddress,Department,Title,Company,Office,Manager,StreetAddress,City,State,PostalCode,Country,TelephoneNumber,MobilePhone,Enabled,LockedOut,LastLogonDate,PasswordLastSet,PasswordNeverExpires,AccountExpirationDate,WhenCreated,WhenChanged,DistinguishedName,Description,HomeDirectory,HomeDrive,ScriptPath,ProfilePath,MemberOf
+
+@{
+    user = $user | Select-Object Name,SamAccountName,DisplayName,GivenName,Surname,EmailAddress,Department,Title,Company,Office,Manager,StreetAddress,City,State,PostalCode,Country,TelephoneNumber,MobilePhone,Enabled,LockedOut,LastLogonDate,PasswordLastSet,PasswordNeverExpires,AccountExpirationDate,WhenCreated,WhenChanged,DistinguishedName,Description,HomeDirectory,HomeDrive,ScriptPath,ProfilePath,MemberOf
+    groups = @()
+} | ConvertTo-Json -Depth 4"#;
 
 #[tauri::command]
 pub async fn get_user_detail(
     server: String,
     sam_account_name: String,
 ) -> Result<String, String> {
-    let server = server.trim().to_string();
-    if server.is_empty() {
-        return Err("Server is required".to_string());
-    }
-    let safe_sam = sanitizer::sanitize_sam(&sam_account_name)?;
-    let srv = sanitizer::sanitize_ps_string(&server)?;
-
-    let script = format!(
-        r#"$user = Get-ADUser -Identity '{sam}' -Server '{server}' -Properties GivenName,Surname,EmailAddress,Department,Title,Company,Office,Manager,StreetAddress,City,State,PostalCode,Country,TelephoneNumber,MobilePhone,Enabled,LockedOut,LastLogonDate,PasswordLastSet,PasswordNeverExpires,AccountExpirationDate,WhenCreated,WhenChanged,DistinguishedName,Description,HomeDirectory,HomeDrive,ScriptPath,ProfilePath,MemberOf
-
-@{{
-    user = $user | Select-Object Name,SamAccountName,DisplayName,GivenName,Surname,EmailAddress,Department,Title,Company,Office,Manager,StreetAddress,City,State,PostalCode,Country,TelephoneNumber,MobilePhone,Enabled,LockedOut,LastLogonDate,PasswordLastSet,PasswordNeverExpires,AccountExpirationDate,WhenCreated,WhenChanged,DistinguishedName,Description,HomeDirectory,HomeDrive,ScriptPath,ProfilePath,MemberOf
-    groups = @()
-}} | ConvertTo-Json -Depth 4"#,
-        sam = safe_sam,
-        server = srv,
-    );
-
-    executor::execute_ps_script(&script)
+    let params = json!({
+        "server": sanitizer::sanitize_server(&server)?,
+        "sam": sanitizer::sanitize_sam(&sam_account_name)?,
+    });
+    executor::execute_ps_script(GET_USER_DETAIL_SCRIPT, &params)
 }
+
+pub(crate) const GET_USER_GROUPS_SCRIPT: &str = r#"$server = [string]$params.server
+$user = Get-ADUser -Identity ([string]$params.sam) -Server $server -Properties MemberOf,DistinguishedName,SamAccountName,Name
+$groups = @()
+$identities = @(
+    $user.DistinguishedName,
+    $user.SamAccountName,
+    $user.Name,
+    $(if ($user.SamAccountName) { "$($user.SamAccountName)`$" } else { $null })
+) | Where-Object { $_ }
+
+foreach ($identity in $identities) {
+    try {
+        $resolved = @(Get-ADPrincipalGroupMembership -Identity $identity -Server $server -ErrorAction Stop |
+            Select-Object Name,SamAccountName,GroupCategory,GroupScope,DistinguishedName)
+        if ($resolved.Count -gt 0) {
+            $groups = $resolved
+            break
+        }
+    } catch {
+        continue
+    }
+}
+
+if ($groups.Count -eq 0 -and @($user.MemberOf).Count -gt 0) {
+    $groups = @(
+        @($user.MemberOf) |
+            ForEach-Object {
+                $dn = [string]$_
+                $cn = ($dn -split ',')[0]
+                [PSCustomObject]@{
+                    Name = if ($cn -like 'CN=*') { $cn.Substring(3) } else { $cn }
+                    SamAccountName = $null
+                    GroupCategory = $null
+                    GroupScope = $null
+                    DistinguishedName = $dn
+                }
+            } |
+            Sort-Object Name
+    )
+}
+
+$groups | ConvertTo-Json -Depth 4"#;
 
 #[tauri::command]
 pub async fn get_user_groups(
     server: String,
     sam_account_name: String,
 ) -> Result<String, String> {
-    let server = server.trim().to_string();
-    if server.is_empty() {
-        return Err("Server is required".to_string());
-    }
-    let safe_sam = sanitizer::sanitize_sam(&sam_account_name)?;
-    let srv = sanitizer::sanitize_ps_string(&server)?;
+    let params = json!({
+        "server": sanitizer::sanitize_server(&server)?,
+        "sam": sanitizer::sanitize_sam(&sam_account_name)?,
+    });
+    executor::execute_ps_script(GET_USER_GROUPS_SCRIPT, &params)
+}
 
-    let script = format!(
-        r#"$user = Get-ADUser -Identity '{sam}' -Server '{server}' -Properties MemberOf,DistinguishedName,SamAccountName,Name
-$groups = @()
-$identities = @(
-    $user.DistinguishedName,
-    $user.SamAccountName,
-    $user.Name,
-    $(if ($user.SamAccountName) {{ "$($user.SamAccountName)`$" }} else {{ $null }})
-) | Where-Object {{ $_ }}
+pub(crate) const RESET_PASSWORD_SCRIPT: &str = r#"$server = [string]$params.server
+$sam = [string]$params.sam
+Set-ADAccountPassword -Identity $sam -Server $server -Credential $cred -Reset -NewPassword $newPassword
+Set-ADUser -Identity $sam -Server $server -Credential $cred -ChangePasswordAtLogon ([bool]$params.changePasswordAtLogon)
+@{ success = $true; message = 'Password reset successfully' } | ConvertTo-Json"#;
 
-foreach ($identity in $identities) {{
-    try {{
-        $resolved = @(Get-ADPrincipalGroupMembership -Identity $identity -Server '{server}' -ErrorAction Stop |
-            Select-Object Name,SamAccountName,GroupCategory,GroupScope,DistinguishedName)
-        if ($resolved.Count -gt 0) {{
-            $groups = $resolved
-            break
-        }}
-    }} catch {{
-        continue
-    }}
-}}
-
-if ($groups.Count -eq 0 -and @($user.MemberOf).Count -gt 0) {{
-    $groups = @(
-        @($user.MemberOf) |
-            ForEach-Object {{
-                $dn = [string]$_
-                $cn = ($dn -split ',')[0]
-                [PSCustomObject]@{{
-                    Name = if ($cn -like 'CN=*') {{ $cn.Substring(3) }} else {{ $cn }}
-                    SamAccountName = $null
-                    GroupCategory = $null
-                    GroupScope = $null
-                    DistinguishedName = $dn
-                }}
-            }} |
-            Sort-Object Name
-    )
-}}
-
-$groups | ConvertTo-Json -Depth 4"#,
-        sam = safe_sam,
-        server = srv,
-    );
-
-    executor::execute_ps_script(&script)
+pub(crate) fn reset_password_params(
+    server: &str,
+    sam_account_name: &str,
+    change_password_at_logon: bool,
+) -> Result<Value, String> {
+    Ok(json!({
+        "server": sanitizer::sanitize_server(server)?,
+        "sam": sanitizer::sanitize_sam(sam_account_name)?,
+        "changePasswordAtLogon": change_password_at_logon,
+    }))
 }
 
 #[tauri::command]
@@ -359,22 +310,32 @@ pub async fn reset_user_password(
     change_password_at_logon: Option<bool>,
 ) -> Result<String, String> {
     let creds = AdCredentials { domain, username, password };
-    let safe_sam = sanitizer::sanitize_sam(&sam_account_name)?;
-    let safe_pw = sanitizer::sanitize_ps_string(&new_password)?;
-    let srv = sanitizer::sanitize_ps_string(server.trim())?;
-    let change_password_at_logon = change_password_at_logon.unwrap_or(false);
+    let params = reset_password_params(
+        &server,
+        &sam_account_name,
+        change_password_at_logon.unwrap_or(false),
+    )?;
+    executor::execute_ad_script_with_new_password(&creds, RESET_PASSWORD_SCRIPT, &params, &new_password)
+}
 
-    let script = format!(
-        r#"Set-ADAccountPassword -Identity '{sam}' -Server '{server}' -Credential $cred -Reset -NewPassword (ConvertTo-SecureString '{pw}' -AsPlainText -Force)
-Set-ADUser -Identity '{sam}' -Server '{server}' -Credential $cred -ChangePasswordAtLogon {change_password_at_logon}
-@{{ success = $true; message = 'Password reset successfully' }} | ConvertTo-Json"#,
-        sam = safe_sam,
-        server = srv,
-        pw = safe_pw,
-        change_password_at_logon = if change_password_at_logon { "$true" } else { "$false" },
-    );
+pub(crate) const UNLOCK_USER_SCRIPT: &str = r#"try {
+    Unlock-ADAccount -Identity ([string]$params.sam) -Server ([string]$params.server) -Credential $cred -ErrorAction Stop | Out-Null
+    $message = 'Account unlocked successfully'
+} catch {
+    $errorText = [string]$_.Exception.Message
+    if ($errorText -match 'not currently locked out' -or $errorText -match 'not locked out' -or $errorText -match 'cannot be unlocked because it is not locked') {
+        $message = 'Account was already unlocked'
+    } else {
+        throw
+    }
+}
+@{ success = $true; message = $message } | ConvertTo-Json"#;
 
-    executor::execute_ad_script(&creds, &script)
+pub(crate) fn account_params(server: &str, sam_account_name: &str) -> Result<Value, String> {
+    Ok(json!({
+        "server": sanitizer::sanitize_server(server)?,
+        "sam": sanitizer::sanitize_sam(sam_account_name)?,
+    }))
 }
 
 #[tauri::command]
@@ -386,28 +347,20 @@ pub async fn unlock_user(
     sam_account_name: String,
 ) -> Result<String, String> {
     let creds = AdCredentials { domain, username, password };
-    let safe_sam = sanitizer::sanitize_sam(&sam_account_name)?;
-    let srv = sanitizer::sanitize_ps_string(server.trim())?;
-
-    let script = format!(
-        r#"try {{
-    Unlock-ADAccount -Identity '{sam}' -Server '{server}' -Credential $cred -ErrorAction Stop | Out-Null
-    $message = 'Account unlocked successfully'
-}} catch {{
-    $errorText = [string]$_.Exception.Message
-    if ($errorText -match 'not currently locked out' -or $errorText -match 'not locked out' -or $errorText -match 'cannot be unlocked because it is not locked') {{
-        $message = 'Account was already unlocked'
-    }} else {{
-        throw
-    }}
-}}
-@{{ success = $true; message = $message }} | ConvertTo-Json"#,
-        sam = safe_sam,
-        server = srv,
-    );
-
-    executor::execute_ad_script(&creds, &script)
+    let params = account_params(&server, &sam_account_name)?;
+    executor::execute_ad_script(&creds, UNLOCK_USER_SCRIPT, &params)
 }
+
+pub(crate) const TOGGLE_USER_SCRIPT: &str = r#"$server = [string]$params.server
+$sam = [string]$params.sam
+if ([bool]$params.enable) {
+    Enable-ADAccount -Identity $sam -Server $server -Credential $cred
+    $message = 'Account enabled successfully'
+} else {
+    Disable-ADAccount -Identity $sam -Server $server -Credential $cred
+    $message = 'Account disabled successfully'
+}
+@{ success = $true; message = $message } | ConvertTo-Json"#;
 
 #[tauri::command]
 pub async fn toggle_user(
@@ -419,22 +372,57 @@ pub async fn toggle_user(
     enable: bool,
 ) -> Result<String, String> {
     let creds = AdCredentials { domain, username, password };
-    let safe_sam = sanitizer::sanitize_sam(&sam_account_name)?;
-    let srv = sanitizer::sanitize_ps_string(server.trim())?;
+    let mut params = account_params(&server, &sam_account_name)?;
+    params["enable"] = json!(enable);
+    executor::execute_ad_script(&creds, TOGGLE_USER_SCRIPT, &params)
+}
 
-    let cmd = if enable { "Enable-ADAccount" } else { "Disable-ADAccount" };
-    let action = if enable { "enabled" } else { "disabled" };
+pub(crate) const CREATE_USER_SCRIPT: &str = r#"$newUser = @{
+    Name = [string]$params.displayName
+    SamAccountName = [string]$params.sam
+    GivenName = [string]$params.firstName
+    Surname = [string]$params.lastName
+    DisplayName = [string]$params.displayName
+    AccountPassword = $newPassword
+    Path = [string]$params.ouPath
+    Enabled = $true
+    Server = [string]$params.server
+    Credential = $cred
+}
+foreach ($property in @($params.optional.PSObject.Properties)) {
+    $newUser[$property.Name] = [string]$property.Value
+}
+New-ADUser @newUser
+@{ success = $true; message = 'User created successfully' } | ConvertTo-Json"#;
 
-    let script = format!(
-        r#"{cmd} -Identity '{sam}' -Server '{server}' -Credential $cred
-@{{ success = $true; message = 'Account {action} successfully' }} | ConvertTo-Json"#,
-        cmd = cmd,
-        sam = safe_sam,
-        server = srv,
-        action = action,
-    );
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn create_user_params(
+    server: &str,
+    sam_account_name: &str,
+    display_name: &str,
+    first_name: &str,
+    last_name: &str,
+    email: Option<&str>,
+    department: Option<&str>,
+    title: Option<&str>,
+    ou_path: &str,
+) -> Result<Value, String> {
+    let mut optional = Map::new();
+    for (name, value) in [("EmailAddress", email), ("Department", department), ("Title", title)] {
+        if let Some(value) = value {
+            optional.insert(name.to_string(), json!(sanitizer::sanitize_ps_string(value)?));
+        }
+    }
 
-    executor::execute_ad_script(&creds, &script)
+    Ok(json!({
+        "server": sanitizer::sanitize_server(server)?,
+        "sam": sanitizer::sanitize_sam(sam_account_name)?,
+        "displayName": sanitizer::sanitize_ps_string(display_name)?,
+        "firstName": sanitizer::sanitize_ps_string(first_name)?,
+        "lastName": sanitizer::sanitize_ps_string(last_name)?,
+        "ouPath": sanitizer::sanitize_dn(ou_path)?,
+        "optional": optional,
+    }))
 }
 
 #[tauri::command]
@@ -454,43 +442,34 @@ pub async fn create_user(
     ou_path: String,
 ) -> Result<String, String> {
     let creds = AdCredentials { domain, username, password };
-    let safe_sam = sanitizer::sanitize_sam(&sam_account_name)?;
-    let safe_display = sanitizer::sanitize_ps_string(&display_name)?;
-    let safe_first = sanitizer::sanitize_ps_string(&first_name)?;
-    let safe_last = sanitizer::sanitize_ps_string(&last_name)?;
-    let safe_pw = sanitizer::sanitize_ps_string(&user_password)?;
-    let safe_ou = sanitizer::sanitize_dn(&ou_path)?;
-    let srv = sanitizer::sanitize_ps_string(server.trim())?;
-
-    let mut optional_params = String::new();
-    if let Some(e) = email {
-        let safe = sanitizer::sanitize_ps_string(&e)?;
-        optional_params.push_str(&format!(" -EmailAddress '{}'", safe));
-    }
-    if let Some(d) = department {
-        let safe = sanitizer::sanitize_ps_string(&d)?;
-        optional_params.push_str(&format!(" -Department '{}'", safe));
-    }
-    if let Some(t) = title {
-        let safe = sanitizer::sanitize_ps_string(&t)?;
-        optional_params.push_str(&format!(" -Title '{}'", safe));
-    }
-
-    let script = format!(
-        r#"New-ADUser -Name '{display}' -SamAccountName '{sam}' -GivenName '{first}' -Surname '{last}' -DisplayName '{display}' -AccountPassword (ConvertTo-SecureString '{pw}' -AsPlainText -Force) -Path '{ou}' -Enabled $true -Server '{server}' -Credential $cred{optional}
-@{{ success = $true; message = 'User created successfully' }} | ConvertTo-Json"#,
-        display = safe_display,
-        sam = safe_sam,
-        first = safe_first,
-        last = safe_last,
-        pw = safe_pw,
-        ou = safe_ou,
-        server = srv,
-        optional = optional_params,
-    );
-
-    executor::execute_ad_script(&creds, &script)
+    let params = create_user_params(
+        &server,
+        &sam_account_name,
+        &display_name,
+        &first_name,
+        &last_name,
+        email.as_deref(),
+        department.as_deref(),
+        title.as_deref(),
+        &ou_path,
+    )?;
+    // The new password goes to PowerShell as a SecureString on standard input,
+    // so any character is allowed. AD enforces the password policy.
+    executor::execute_ad_script_with_new_password(&creds, CREATE_USER_SCRIPT, &params, &user_password)
 }
+
+const UPDATE_USER_ALLOWED_PROPS: [&str; 15] = [
+    "DisplayName", "EmailAddress", "Department", "Title", "Company",
+    "Office", "StreetAddress", "City", "State", "PostalCode", "Country",
+    "TelephoneNumber", "MobilePhone", "Description", "Manager",
+];
+
+pub(crate) const UPDATE_USER_SCRIPT: &str = r#"$changes = @{}
+foreach ($property in @($params.properties.PSObject.Properties)) {
+    $changes[$property.Name] = [string]$property.Value
+}
+Set-ADUser -Identity ([string]$params.sam) -Server ([string]$params.server) -Credential $cred @changes
+@{ success = $true; message = 'User updated successfully' } | ConvertTo-Json"#;
 
 #[tauri::command]
 pub async fn update_user(
@@ -502,37 +481,33 @@ pub async fn update_user(
     properties: std::collections::HashMap<String, String>,
 ) -> Result<String, String> {
     let creds = AdCredentials { domain, username, password };
-    let safe_sam = sanitizer::sanitize_sam(&sam_account_name)?;
-    let srv = sanitizer::sanitize_ps_string(server.trim())?;
+    let mut params = account_params(&server, &sam_account_name)?;
 
-    let allowed_props = [
-        "DisplayName", "EmailAddress", "Department", "Title", "Company",
-        "Office", "StreetAddress", "City", "State", "PostalCode", "Country",
-        "TelephoneNumber", "MobilePhone", "Description", "Manager",
-    ];
-
-    let mut set_params = Vec::new();
+    let mut changes = Map::new();
     for (key, value) in &properties {
-        if !allowed_props.contains(&key.as_str()) {
+        if !UPDATE_USER_ALLOWED_PROPS.contains(&key.as_str()) {
             return Err(format!("Property '{}' is not allowed for update", key));
         }
-        let safe_val = sanitizer::sanitize_ps_string(value)?;
-        set_params.push(format!("-{} '{}'", key, safe_val));
+        changes.insert(key.clone(), json!(sanitizer::sanitize_ps_string(value)?));
     }
 
-    if set_params.is_empty() {
+    if changes.is_empty() {
         return Err("No properties to update".to_string());
     }
+    params["properties"] = Value::Object(changes);
 
-    let script = format!(
-        r#"Set-ADUser -Identity '{sam}' -Server '{server}' -Credential $cred {params}
-@{{ success = $true; message = 'User updated successfully' }} | ConvertTo-Json"#,
-        sam = safe_sam,
-        server = srv,
-        params = set_params.join(" "),
-    );
+    executor::execute_ad_script(&creds, UPDATE_USER_SCRIPT, &params)
+}
 
-    executor::execute_ad_script(&creds, &script)
+pub(crate) const MOVE_USER_SCRIPT: &str = r#"$server = [string]$params.server
+$user = Get-ADUser -Identity ([string]$params.sam) -Server $server -Properties DistinguishedName
+Move-ADObject -Identity $user.DistinguishedName -TargetPath ([string]$params.targetOu) -Server $server -Credential $cred
+@{ success = $true; message = 'User moved successfully' } | ConvertTo-Json"#;
+
+pub(crate) fn move_params(server: &str, sam_account_name: &str, target_ou: &str) -> Result<Value, String> {
+    let mut params = account_params(server, sam_account_name)?;
+    params["targetOu"] = json!(sanitizer::sanitize_dn(target_ou)?);
+    Ok(params)
 }
 
 #[tauri::command]
@@ -545,18 +520,6 @@ pub async fn move_user(
     target_ou: String,
 ) -> Result<String, String> {
     let creds = AdCredentials { domain, username, password };
-    let safe_sam = sanitizer::sanitize_sam(&sam_account_name)?;
-    let safe_target = sanitizer::sanitize_dn(&target_ou)?;
-    let srv = sanitizer::sanitize_ps_string(server.trim())?;
-
-    let script = format!(
-        r#"$user = Get-ADUser -Identity '{sam}' -Server '{server}' -Properties DistinguishedName
-Move-ADObject -Identity $user.DistinguishedName -TargetPath '{target}' -Server '{server}' -Credential $cred
-@{{ success = $true; message = 'User moved successfully' }} | ConvertTo-Json"#,
-        sam = safe_sam,
-        target = safe_target,
-        server = srv,
-    );
-
-    executor::execute_ad_script(&creds, &script)
+    let params = move_params(&server, &sam_account_name, &target_ou)?;
+    executor::execute_ad_script(&creds, MOVE_USER_SCRIPT, &params)
 }

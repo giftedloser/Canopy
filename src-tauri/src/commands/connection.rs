@@ -1,153 +1,119 @@
 use crate::powershell::{executor, sanitizer};
-use serde_json::Value;
+use serde_json::{json, Value};
 
-#[tauri::command]
-pub async fn test_connection(
-    server_override: Option<String>,
-) -> Result<String, String> {
-    let safe_override = server_override
-        .unwrap_or_default()
-        .trim()
-        .to_string();
-    let safe_override = if safe_override.is_empty() {
-        String::new()
-    } else {
-        sanitizer::sanitize_ps_string(&safe_override)?
-    };
+pub(crate) const TEST_CONNECTION_SCRIPT: &str = r#"$ErrorActionPreference = 'Stop'
 
-    let script = format!(
-        r#"$ErrorActionPreference = 'Stop'
-
-if (-not (Get-Command Get-ADDomain -ErrorAction SilentlyContinue)) {{
+if (-not (Get-Command Get-ADDomain -ErrorAction SilentlyContinue)) {
     throw "Active Directory PowerShell module is not available. Install RSAT ActiveDirectory tools."
-}}
+}
 
-$serverOverride = '{server_override}'
-if ([string]::IsNullOrWhiteSpace($serverOverride)) {{
-    try {{
+$serverOverride = [string]$params.serverOverride
+if ([string]::IsNullOrWhiteSpace($serverOverride)) {
+    try {
         $discovered = Get-ADDomainController -Discover -ErrorAction Stop
         $server = [string](@($discovered.HostName) | Select-Object -First 1)
-        if ([string]::IsNullOrWhiteSpace($server)) {{
+        if ([string]::IsNullOrWhiteSpace($server)) {
             $server = [string](@($discovered.Name) | Select-Object -First 1)
-        }}
-    }} catch {{
+        }
+    } catch {
         # Fallback for environments where discovery can fail but LOGONSERVER is present.
-        if (-not [string]::IsNullOrWhiteSpace($env:LOGONSERVER)) {{
+        if (-not [string]::IsNullOrWhiteSpace($env:LOGONSERVER)) {
             $server = $env:LOGONSERVER.TrimStart('\')
-        }} else {{
+        } else {
             throw "Unable to discover a domain controller. Ensure this machine is domain-joined and connected to the domain."
-        }}
-    }}
-}} else {{
+        }
+    }
+} else {
     $server = $serverOverride
-}}
+}
 
-try {{
+try {
     $domain = Get-ADDomain -Server $server -ErrorAction Stop
-}} catch {{
+} catch {
     $msg = $_.Exception.Message
     throw ("Unable to query Active Directory using current Windows credentials. " + $msg)
-}}
+}
 
 $connectedAs = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-@{{
+@{
     Name = $domain.Name
     Forest = $domain.Forest
     DNSRoot = $domain.DNSRoot
     InfrastructureMaster = $domain.InfrastructureMaster
     DomainController = $server
     ConnectedAs = $connectedAs
-}} | ConvertTo-Json -Depth 3 -Compress"#,
-        server_override = safe_override
-    );
+} | ConvertTo-Json -Depth 3 -Compress"#;
 
-    let raw = executor::execute_ps_script(&script)?;
+#[tauri::command]
+pub async fn test_connection(
+    server_override: Option<String>,
+) -> Result<String, String> {
+    let server_override = server_override.unwrap_or_default().trim().to_string();
+    let server_override = if server_override.is_empty() {
+        String::new()
+    } else {
+        sanitizer::sanitize_ps_string(&server_override)?
+    };
+
+    let params = json!({ "serverOverride": server_override });
+    let raw = executor::execute_ps_script(TEST_CONNECTION_SCRIPT, &params)?;
     let parsed = parse_connection_json(&raw)?;
     serde_json::to_string(&parsed)
         .map_err(|e| format!("Failed to serialize connection response: {}", e))
 }
 
-#[tauri::command]
-pub async fn get_dashboard_stats(
-    server: String,
-    ou_scopes: Option<Vec<String>>,
-) -> Result<String, String> {
-    let server = server.trim().to_string();
-    if server.is_empty() {
-        return Err("Server is required".to_string());
-    }
-    let srv = sanitizer::sanitize_ps_string(&server)?;
-    let has_ou_scopes = matches!(ou_scopes.as_ref(), Some(scopes) if !scopes.is_empty());
-    let scope_helpers = if let Some(ref scopes) = ou_scopes {
-        if !scopes.is_empty() {
-            let mut ou_parts = Vec::new();
-            for scope in scopes {
-                let safe = sanitizer::sanitize_dn(scope)?;
-                ou_parts.push(format!("'{}'", safe));
-            }
+fn scoped_params(server: &str, ou_scopes: Option<Vec<String>>) -> Result<Value, String> {
+    Ok(json!({
+        "server": sanitizer::sanitize_server(server)?,
+        "ouScopes": sanitizer::sanitize_ou_scopes(ou_scopes)?,
+    }))
+}
 
-            format!(
-                r#"
-function Get-ScopedUsers {{
-    $scoped = @()
-    foreach ($base in @({ous})) {{
-        $scoped += Get-ADUser -Filter * -Server $s -SearchBase $base -SearchScope Subtree -Properties Enabled,LockedOut,LastLogonDate,PasswordNeverExpires,'msDS-UserPasswordExpiryTimeComputed'
-    }}
-    return @($scoped | Sort-Object DistinguishedName -Unique)
-}}
-
-function Get-ScopedComputers {{
-    $scoped = @()
-    foreach ($base in @({ous})) {{
-        $scoped += Get-ADComputer -Filter * -Server $s -SearchBase $base -SearchScope Subtree -Properties DistinguishedName
-    }}
-    return @($scoped | Sort-Object DistinguishedName -Unique)
-}}
-
-function Get-ScopedGroups {{
-    $scoped = @()
-    foreach ($base in @({ous})) {{
-        $scoped += Get-ADGroup -Filter * -Server $s -SearchBase $base -SearchScope Subtree -Properties DistinguishedName
-    }}
-    return @($scoped | Sort-Object DistinguishedName -Unique)
-}}
-"#,
-                ous = ou_parts.join(",")
-            )
-        } else {
-            String::new()
-        }
-    } else {
-        String::new()
-    };
-    let users_expr = if has_ou_scopes {
-        "Get-ScopedUsers".to_string()
-    } else {
-        "Get-ADUser -Filter * -Server $s -Properties Enabled,LockedOut,LastLogonDate,PasswordNeverExpires,'msDS-UserPasswordExpiryTimeComputed'".to_string()
-    };
-    let computers_expr = if has_ou_scopes {
-        "@(Get-ScopedComputers).Count".to_string()
-    } else {
-        "@(Get-ADComputer -Filter * -Server $s).Count".to_string()
-    };
-    let groups_expr = if has_ou_scopes {
-        "@(Get-ScopedGroups).Count".to_string()
-    } else {
-        "@(Get-ADGroup -Filter * -Server $s).Count".to_string()
-    };
-
-    let script = format!(
-        r#"
+pub(crate) const DASHBOARD_STATS_SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
-$s = '{server}'
-function Count-Safely([ScriptBlock] $op) {{
-    try {{
+$s = [string]$params.server
+$ouScopes = @($params.ouScopes)
+function Count-Safely([ScriptBlock] $op) {
+    try {
         return & $op
-    }} catch {{
+    } catch {
         return 0
-    }}
-}}
-{scope_helpers}
+    }
+}
+
+function Get-DashboardUsers {
+    $properties = @('Enabled','LockedOut','LastLogonDate','PasswordNeverExpires','msDS-UserPasswordExpiryTimeComputed')
+    if ($ouScopes.Count -eq 0) {
+        return Get-ADUser -Filter * -Server $s -Properties $properties
+    }
+    $scoped = @()
+    foreach ($base in $ouScopes) {
+        $scoped += Get-ADUser -Filter * -Server $s -SearchBase $base -SearchScope Subtree -Properties $properties
+    }
+    return @($scoped | Sort-Object DistinguishedName -Unique)
+}
+
+function Get-DashboardComputerCount {
+    if ($ouScopes.Count -eq 0) {
+        return @(Get-ADComputer -Filter * -Server $s).Count
+    }
+    $scoped = @()
+    foreach ($base in $ouScopes) {
+        $scoped += Get-ADComputer -Filter * -Server $s -SearchBase $base -SearchScope Subtree -Properties DistinguishedName
+    }
+    return @($scoped | Sort-Object DistinguishedName -Unique).Count
+}
+
+function Get-DashboardGroupCount {
+    if ($ouScopes.Count -eq 0) {
+        return @(Get-ADGroup -Filter * -Server $s).Count
+    }
+    $scoped = @()
+    foreach ($base in $ouScopes) {
+        $scoped += Get-ADGroup -Filter * -Server $s -SearchBase $base -SearchScope Subtree -Properties DistinguishedName
+    }
+    return @($scoped | Sort-Object DistinguishedName -Unique).Count
+}
 
 $totalUsers = 0
 $enabledUsers = 0
@@ -158,51 +124,51 @@ $inactiveUsers = 0
 $neverLoggedIn = 0
 $passwordNeverExpires = 0
 
-try {{
+try {
     $expiringCutoff = (Get-Date).AddDays(14)
     $inactiveCutoff = (Get-Date).AddDays(-90)
-    $users = @({users_expr})
+    $users = @(Get-DashboardUsers)
 
     $totalUsers = $users.Count
 
-    foreach ($user in $users) {{
-        if ($user.Enabled) {{
+    foreach ($user in $users) {
+        if ($user.Enabled) {
             $enabledUsers++
 
-            if ($user.PasswordNeverExpires) {{
+            if ($user.PasswordNeverExpires) {
                 $passwordNeverExpires++
-            }}
+            }
 
-            if ($user.LastLogonDate) {{
-                if ($user.LastLogonDate -lt $inactiveCutoff) {{
+            if ($user.LastLogonDate) {
+                if ($user.LastLogonDate -lt $inactiveCutoff) {
                     $inactiveUsers++
-                }}
-            }} else {{
+                }
+            } else {
                 $neverLoggedIn++
-            }}
+            }
 
-            if (-not $user.PasswordNeverExpires) {{
+            if (-not $user.PasswordNeverExpires) {
                 $expiryRaw = $user.'msDS-UserPasswordExpiryTimeComputed'
-                if ($expiryRaw -gt 0) {{
-                    try {{
+                if ($expiryRaw -gt 0) {
+                    try {
                         $expiry = [datetime]::FromFileTime($expiryRaw)
-                        if ($expiry -le $expiringCutoff) {{
+                        if ($expiry -le $expiringCutoff) {
                             $expiringPasswords++
-                        }}
-                    }} catch {{
+                        }
+                    } catch {
                         # Ignore invalid expiry values
-                    }}
-                }}
-            }}
-        }} else {{
+                    }
+                }
+            }
+        } else {
             $disabledUsers++
-        }}
+        }
 
-        if ($user.LockedOut) {{
+        if ($user.LockedOut) {
             $lockedUsers++
-        }}
-    }}
-}} catch {{
+        }
+    }
+} catch {
     $totalUsers = 0
     $enabledUsers = 0
     $disabledUsers = 0
@@ -211,12 +177,12 @@ try {{
     $inactiveUsers = 0
     $neverLoggedIn = 0
     $passwordNeverExpires = 0
-}}
+}
 
-$totalComputers = Count-Safely {{ {computers_expr} }}
-$totalGroups = Count-Safely {{ {groups_expr} }}
+$totalComputers = Count-Safely { Get-DashboardComputerCount }
+$totalGroups = Count-Safely { Get-DashboardGroupCount }
 
-@{{
+@{
     total_users = $totalUsers
     enabled_users = $enabledUsers
     disabled_users = $disabledUsers
@@ -227,78 +193,46 @@ $totalGroups = Count-Safely {{ {groups_expr} }}
     inactive_users = $inactiveUsers
     never_logged_in = $neverLoggedIn
     password_never_expires = $passwordNeverExpires
-}} | ConvertTo-Json
-"#,
-        server = srv,
-        scope_helpers = scope_helpers,
-        users_expr = users_expr,
-        computers_expr = computers_expr,
-        groups_expr = groups_expr,
-    );
+} | ConvertTo-Json
+"#;
 
-    executor::execute_ps_script(&script)
+#[tauri::command]
+pub async fn get_dashboard_stats(
+    server: String,
+    ou_scopes: Option<Vec<String>>,
+) -> Result<String, String> {
+    let params = scoped_params(&server, ou_scopes)?;
+    executor::execute_ps_script(DASHBOARD_STATS_SCRIPT, &params)
 }
+
+pub(crate) const COMPUTER_OS_BREAKDOWN_SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+$s = [string]$params.server
+$ouScopes = @($params.ouScopes)
+function Get-BreakdownComputers {
+    if ($ouScopes.Count -eq 0) {
+        return Get-ADComputer -Filter * -Properties OperatingSystem -Server $s
+    }
+    $scoped = @()
+    foreach ($base in $ouScopes) {
+        $scoped += Get-ADComputer -Filter * -Properties OperatingSystem,DistinguishedName -Server $s -SearchBase $base -SearchScope Subtree
+    }
+    return @($scoped | Sort-Object DistinguishedName -Unique)
+}
+$breakdown = @(@(Get-BreakdownComputers) |
+    Group-Object OperatingSystem |
+    Sort-Object Count -Descending |
+    Select-Object @{N='os';E={if($_.Name){$_.Name}else{'Unknown'}}}, Count)
+if ($breakdown.Count -eq 0) { @() | ConvertTo-Json -Compress } else { $breakdown | ConvertTo-Json -Compress }
+"#;
 
 #[tauri::command]
 pub async fn get_computer_os_breakdown(
     server: String,
     ou_scopes: Option<Vec<String>>,
 ) -> Result<String, String> {
-    let server = server.trim().to_string();
-    if server.is_empty() {
-        return Err("Server is required".to_string());
-    }
-    let srv = sanitizer::sanitize_ps_string(&server)?;
-    let has_ou_scopes = matches!(ou_scopes.as_ref(), Some(scopes) if !scopes.is_empty());
-    let scope_helpers = if let Some(ref scopes) = ou_scopes {
-        if !scopes.is_empty() {
-            let mut ou_parts = Vec::new();
-            for scope in scopes {
-                let safe = sanitizer::sanitize_dn(scope)?;
-                ou_parts.push(format!("'{}'", safe));
-            }
-
-            format!(
-                r#"
-function Get-ScopedComputersForBreakdown {{
-    $scoped = @()
-    foreach ($base in @({ous})) {{
-        $scoped += Get-ADComputer -Filter * -Properties OperatingSystem,DistinguishedName -Server $s -SearchBase $base -SearchScope Subtree
-    }}
-    return @($scoped | Sort-Object DistinguishedName -Unique)
-}}
-"#,
-                ous = ou_parts.join(",")
-            )
-        } else {
-            String::new()
-        }
-    } else {
-        String::new()
-    };
-    let computers_expr = if has_ou_scopes {
-        "Get-ScopedComputersForBreakdown".to_string()
-    } else {
-        "Get-ADComputer -Filter * -Properties OperatingSystem -Server $s".to_string()
-    };
-
-    let script = format!(
-        r#"
-$ErrorActionPreference = 'Stop'
-$s = '{server}'
-{scope_helpers}
-$breakdown = @(@({computers_expr}) |
-    Group-Object OperatingSystem |
-    Sort-Object Count -Descending |
-    Select-Object @{{N='os';E={{if($_.Name){{$_.Name}}else{{'Unknown'}}}}}}, Count)
-if ($breakdown.Count -eq 0) {{ @() | ConvertTo-Json -Compress }} else {{ $breakdown | ConvertTo-Json -Compress }}
-"#,
-        server = srv,
-        scope_helpers = scope_helpers,
-        computers_expr = computers_expr,
-    );
-
-    executor::execute_ps_script(&script)
+    let params = scoped_params(&server, ou_scopes)?;
+    executor::execute_ps_script(COMPUTER_OS_BREAKDOWN_SCRIPT, &params)
 }
 
 fn parse_connection_json(raw: &str) -> Result<Value, String> {

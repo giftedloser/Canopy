@@ -5,3 +5,6 @@ pub mod computers;
 pub mod groups;
 pub mod reports;
 pub mod directory;
+
+#[cfg(test)]
+mod tests;

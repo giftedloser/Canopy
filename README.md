@@ -41,7 +41,7 @@ Built with Tauri 2, React 19, TypeScript, and Rust. Windows only. Powered by int
 - Read operations use the current Windows session
 - Write operations require explicit elevation
 - Passwords are never persisted
-- Backend PowerShell input is sanitized before execution
+- Values reach PowerShell as JSON data, never as script text
 - Report types are backend-allowlisted
 
 ### Stay Operational
@@ -148,7 +148,7 @@ Canopy is intentionally split between low-friction reads and explicit writes:
 - Read operations use the current Windows session
 - Write operations require an elevation prompt
 - Passwords are used per operation and are not stored
-- Input is sanitized before PowerShell command construction
+- PowerShell scripts are fixed text; every value travels as JSON on standard input
 - The shared read worker falls back to isolated execution on failure
 - Cached query data is scoped to the connected domain, server, and user context
 

@@ -38,16 +38,23 @@ Properties of the write path:
 - Each write request builds its own credentialed PowerShell execution context
 - The password reaches PowerShell on standard input, never in script text, temp files or cmdlet parameters, so script block and module logging cannot record it
 
-## Input Sanitization
+## Values Are Data, Never Script Text
 
-The backend sanitizes:
+Every PowerShell script Canopy runs is fixed text. Values never enter it:
 
-- PowerShell string inputs
-- SAM account names
-- Distinguished names
-- AD filter fragments
+- Each value travels in one JSON object on standard input, and the script reads it with `ConvertFrom-Json` into `$params`.
+- The elevated password and any new account password travel on standard input outside the JSON, and become SecureStrings without passing through a cmdlet parameter.
+- Search terms reach AD filters as variables the AD module resolves (`Name -like $canopySearchTerm0`), never as filter text.
 
-This is designed to reduce command injection risk before the script reaches PowerShell.
+Because nothing is escaped, quotes, curly quotes, parentheses, semicolons and backticks in names, OU paths and passwords are plain data. New-user and reset passwords accept any character.
+
+The backend still checks shape before sending values:
+
+- SAM account names: letters, digits, `-`, `_` and `.` only
+- Distinguished names: not empty, contain `=`, no line breaks
+- Other text: length limit, no line breaks or null characters
+- AD filter expressions: no variables, subexpressions or statement separators
+- Report types and editable user properties: fixed allowlists
 
 ## Reporting and Disclosure
 

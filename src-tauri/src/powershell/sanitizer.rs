@@ -1,31 +1,53 @@
-/// Sanitize a string value for safe inclusion in a PowerShell script.
-/// Escapes single quotes and validates against injection patterns.
+//! Shape checks for values sent to PowerShell.
+//!
+//! Values never enter script text. They travel as JSON on standard input and
+//! scripts read them into variables, so nothing here escapes anything. These
+//! functions only reject values with the wrong shape and return them
+//! unchanged.
+
+fn has_line_break_or_null(input: &str) -> bool {
+    input.chars().any(|c| c == '\n' || c == '\r' || c == '\0')
+}
+
+/// Validate a free-text value: at most 4096 bytes, no line breaks or null
+/// characters. Any other character is allowed and returned unchanged.
 pub fn sanitize_ps_string(input: &str) -> Result<String, String> {
     if input.len() > 4096 {
         return Err("Input exceeds maximum length".to_string());
     }
 
-    // Block dangerous patterns that could break out of string context.
-    // Backtick is PowerShell's escape character; blocking it (instead of the
-    // narrower "`(" subset) is consistent with sanitize_ad_filter.
-    // Double-quote is blocked because some callers embed values in
-    // double-quoted PS strings (e.g. -Filter "Name -like '*val*'").
-    let dangerous = [";", "|", "&", "\n", "\r", "`", "$(", "\""];
-    for pattern in &dangerous {
-        if input.contains(pattern) {
-            return Err(format!(
-                "Input contains disallowed character: {}",
-                pattern.trim()
-            ));
-        }
+    if has_line_break_or_null(input) {
+        return Err("Input contains a line break or null character".to_string());
     }
 
-    // Escape single quotes for PowerShell string literals
-    Ok(input.replace('\'', "''"))
+    Ok(input.to_string())
+}
+
+/// Validate the domain controller name: required, trimmed, same shape rules
+/// as any other value.
+pub fn sanitize_server(server: &str) -> Result<String, String> {
+    let server = server.trim();
+    if server.is_empty() {
+        return Err("Server is required".to_string());
+    }
+    sanitize_ps_string(server)
+}
+
+/// Validate an optional list of OU scope DNs. `None` becomes an empty list.
+pub fn sanitize_ou_scopes(ou_scopes: Option<Vec<String>>) -> Result<Vec<String>, String> {
+    ou_scopes
+        .unwrap_or_default()
+        .iter()
+        .map(|scope| sanitize_dn(scope))
+        .collect()
 }
 
 /// Sanitize an AD filter expression. Only allows known-safe attribute names
 /// and simple comparison operators.
+///
+/// Unlike the other checks, this is an expression in the AD filter language
+/// rather than a value, so it keeps its denylist: no variables, subexpressions
+/// or statement separators.
 pub fn sanitize_ad_filter(filter: &str) -> Result<String, String> {
     if filter.is_empty() {
         return Ok("*".to_string());
@@ -46,9 +68,11 @@ pub fn sanitize_ad_filter(filter: &str) -> Result<String, String> {
     Ok(filter.to_string())
 }
 
-/// Sanitize a Distinguished Name (DN) for use in PowerShell AD commands.
+/// Validate a Distinguished Name: not empty, at most 2048 bytes, contains at
+/// least one `attribute=value` pair, no line breaks or null characters. It is
+/// returned unchanged.
 pub fn sanitize_dn(dn: &str) -> Result<String, String> {
-    if dn.is_empty() {
+    if dn.trim().is_empty() {
         return Err("Distinguished Name cannot be empty".to_string());
     }
 
@@ -56,14 +80,15 @@ pub fn sanitize_dn(dn: &str) -> Result<String, String> {
         return Err("DN exceeds maximum length".to_string());
     }
 
-    let blocked = ['`', '$', ';', '|', '&', '\n', '\r'];
-    for ch in &blocked {
-        if dn.contains(*ch) {
-            return Err(format!("DN contains disallowed character: {}", ch));
-        }
+    if has_line_break_or_null(dn) {
+        return Err("DN contains a line break or null character".to_string());
     }
 
-    Ok(dn.replace('\'', "''"))
+    if !dn.contains('=') {
+        return Err("DN must contain at least one attribute=value pair".to_string());
+    }
+
+    Ok(dn.to_string())
 }
 
 /// Sanitize a SAM account name.
@@ -93,17 +118,25 @@ mod tests {
         sanitize_ad_filter, sanitize_dn, sanitize_ps_string, sanitize_sam,
     };
 
+    const AWKWARD: &str = "O'Connor \u{2018}\u{2019}\u{201A}\u{201B} (x); y | z & \"w\" `v` $(u)";
+
     #[test]
-    fn sanitize_ps_string_escapes_single_quotes() {
-        let value = "O'Connor";
-        let sanitized = sanitize_ps_string(value).expect("single quotes should be escaped");
-        assert_eq!(sanitized, "O''Connor");
+    fn sanitize_ps_string_returns_values_unchanged() {
+        assert_eq!(sanitize_ps_string("O'Connor").unwrap(), "O'Connor");
+        assert_eq!(sanitize_ps_string(AWKWARD).unwrap(), AWKWARD);
     }
 
     #[test]
-    fn sanitize_ps_string_rejects_powershell_escape_characters() {
-        let err = sanitize_ps_string("corp`nadmin").expect_err("backticks must be blocked");
-        assert!(err.contains("disallowed"));
+    fn sanitize_ps_string_rejects_line_breaks_and_nulls() {
+        for bad in ["a\nb", "a\rb", "a\0b"] {
+            let err = sanitize_ps_string(bad).expect_err("line breaks and nulls must fail");
+            assert!(err.contains("line break"));
+        }
+    }
+
+    #[test]
+    fn sanitize_ps_string_rejects_oversized_values() {
+        assert!(sanitize_ps_string(&"a".repeat(4097)).is_err());
     }
 
     #[test]
@@ -127,10 +160,15 @@ mod tests {
     }
 
     #[test]
-    fn sanitize_dn_escapes_single_quotes() {
-        let dn = "OU=O'Brian,DC=example,DC=com";
-        let sanitized = sanitize_dn(dn).expect("single quotes should be escaped in DNs");
-        assert_eq!(sanitized, "OU=O''Brian,DC=example,DC=com");
+    fn sanitize_dn_returns_values_unchanged() {
+        let dn = "OU=O'Brian \u{2019}(Sales); `x`,DC=example,DC=com";
+        assert_eq!(sanitize_dn(dn).unwrap(), dn);
+    }
+
+    #[test]
+    fn sanitize_dn_rejects_wrong_shapes() {
+        assert!(sanitize_dn("not a dn").is_err());
+        assert!(sanitize_dn("OU=a\n,DC=b").is_err());
     }
 
     #[test]
