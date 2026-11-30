@@ -36,6 +36,7 @@ Properties of the write path:
 - The preferred username may be stored for convenience
 - Passwords are never persisted
 - Each write request builds its own credentialed PowerShell execution context
+- The password reaches PowerShell on standard input, never in script text, temp files or cmdlet parameters, so script block and module logging cannot record it
 
 ## Input Sanitization
 

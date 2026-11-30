@@ -6,6 +6,9 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
+
 static SCRIPT_COUNTER: AtomicU64 = AtomicU64::new(0);
 static READ_SESSION: OnceLock<Mutex<Option<ReadPowerShellSession>>> = OnceLock::new();
 const SESSION_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
@@ -30,37 +33,79 @@ impl std::fmt::Debug for AdCredentials {
     }
 }
 
-/// Build the PSCredential preamble that gets prepended to every AD script.
-fn build_credential_block(creds: &AdCredentials) -> String {
-    // Escape single quotes in all three fields to prevent PS string break-out.
-    let escaped_password = creds.password.replace('\'', "''");
-    let escaped_domain   = creds.domain.trim().replace('\'', "''");
-    let escaped_username = creds.username.trim().replace('\'', "''");
+/// Fixed PowerShell that reads the elevated credential from standard input
+/// and builds `$cred`. The password never appears in script text, in the temp
+/// file, or as a cmdlet parameter (which module logging records). It is read
+/// as raw bytes, decoded into a char array, copied into a SecureString, and
+/// every intermediate buffer is cleared before the action runs.
+///
+/// Standard input carries two lines: the base64 UTF-8 user name and the
+/// base64 UTF-8 password.
+const CREDENTIAL_READER: &str = r#"$__canopyIn = [Console]::OpenStandardInput()
+$__canopyBuffer = New-Object System.IO.MemoryStream
+$__canopyIn.CopyTo($__canopyBuffer)
+$__canopyBytes = $__canopyBuffer.ToArray()
+$__canopyBuffer.SetLength(0)
+$__canopyBuffer.Dispose()
+$__canopyFields = New-Object System.Collections.Generic.List[object]
+$__canopyStart = 0
+for ($__canopyIndex = 0; $__canopyIndex -le $__canopyBytes.Length; $__canopyIndex++) {
+    if ($__canopyIndex -eq $__canopyBytes.Length -or $__canopyBytes[$__canopyIndex] -eq 10) {
+        $__canopyFields.Add([System.Text.Encoding]::ASCII.GetChars($__canopyBytes, $__canopyStart, $__canopyIndex - $__canopyStart))
+        $__canopyStart = $__canopyIndex + 1
+    }
+}
+[Array]::Clear($__canopyBytes, 0, $__canopyBytes.Length)
+if ($__canopyFields.Count -lt 2) { throw 'Canopy did not receive the elevated credential.' }
+$__canopyUser = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64CharArray($__canopyFields[0], 0, $__canopyFields[0].Length))
+$__canopyPwBytes = [Convert]::FromBase64CharArray($__canopyFields[1], 0, $__canopyFields[1].Length)
+$__canopyPwChars = [System.Text.Encoding]::UTF8.GetChars($__canopyPwBytes)
+$__canopySecure = New-Object System.Security.SecureString
+foreach ($__canopyChar in $__canopyPwChars) { $__canopySecure.AppendChar($__canopyChar) }
+$__canopySecure.MakeReadOnly()
+[Array]::Clear($__canopyPwBytes, 0, $__canopyPwBytes.Length)
+[Array]::Clear($__canopyPwChars, 0, $__canopyPwChars.Length)
+foreach ($__canopyField in $__canopyFields) { [Array]::Clear($__canopyField, 0, $__canopyField.Length) }
+$__canopyChar = $null
+$cred = New-Object System.Management.Automation.PSCredential -ArgumentList $__canopyUser, $__canopySecure
+Remove-Variable -Name __canopyIn, __canopyBuffer, __canopyBytes, __canopyFields, __canopyStart, __canopyIndex, __canopyUser, __canopyPwBytes, __canopyPwChars, __canopySecure, __canopyChar, __canopyField -ErrorAction SilentlyContinue
+"#;
 
-    // If the original username already carries a domain prefix (DOMAIN\user),
-    // use the escaped form as-is; otherwise prepend the escaped domain.
-    let user = if creds.username.contains('\\') {
-        escaped_username
+/// The account PowerShell signs in as: `DOMAIN\user`, or the user name
+/// unchanged when it already carries a domain prefix.
+fn credential_user(creds: &AdCredentials) -> String {
+    let username = creds.username.trim();
+    if username.contains('\\') {
+        username.to_string()
     } else {
-        format!("{}\\{}", escaped_domain, escaped_username)
-    };
-
-    format!(
-        "$secpasswd = ConvertTo-SecureString '{}' -AsPlainText -Force\n\
-         $cred = New-Object System.Management.Automation.PSCredential ('{}', $secpasswd)\n",
-        escaped_password, user
-    )
+        format!("{}\\{}", creds.domain.trim(), username)
+    }
 }
 
-/// Execute a PowerShell script with AD credentials injected.
-pub fn execute_ad_script(creds: &AdCredentials, script: &str) -> Result<String, String> {
-    let full_script = format!(
-        "{}\n{}",
-        build_credential_block(creds),
-        script
-    );
+/// An elevated script ready to run: script text that holds no secret, and
+/// the standard input that carries the credential.
+struct AdInvocation {
+    script: String,
+    stdin: Vec<u8>,
+}
 
-    run_ps_via_file(&full_script)
+fn build_ad_invocation(creds: &AdCredentials, script: &str) -> AdInvocation {
+    let mut stdin = Vec::new();
+    stdin.extend_from_slice(BASE64.encode(credential_user(creds)).as_bytes());
+    stdin.push(b'\n');
+    stdin.extend_from_slice(BASE64.encode(creds.password.as_bytes()).as_bytes());
+    stdin.push(b'\n');
+
+    AdInvocation {
+        script: format!("{}\n{}", CREDENTIAL_READER, script),
+        stdin,
+    }
+}
+
+/// Execute a PowerShell script with the elevated credential available as `$cred`.
+pub fn execute_ad_script(creds: &AdCredentials, script: &str) -> Result<String, String> {
+    let invocation = build_ad_invocation(creds, script);
+    run_ps_via_file(&invocation.script, Some(invocation.stdin))
 }
 
 /// Execute a simple PowerShell script without credentials.
@@ -68,7 +113,7 @@ pub fn execute_ps_script(script: &str) -> Result<String, String> {
     match run_ps_via_session(script) {
         Ok(output) => Ok(output),
         Err(SessionRunError::Script(err)) => Err(err),
-        Err(SessionRunError::Infra(err)) => run_ps_via_file(script)
+        Err(SessionRunError::Infra(err)) => run_ps_via_file(script, None)
             .map_err(|fallback_err| format!("{} (session fallback failed: {})", err, fallback_err)),
     }
 }
@@ -78,7 +123,10 @@ pub fn execute_ps_script(script: &str) -> Result<String, String> {
 /// The previous approach piped the script via stdin with `-Command -`, but
 /// Windows PowerShell 5.1 silently drops stdout for complex scripts when
 /// reading from stdin, causing AD commands to return empty output.
-fn run_ps_via_file(script: &str) -> Result<String, String> {
+///
+/// `stdin` is written to PowerShell's standard input and then zeroed. It is
+/// how secrets reach the script, so they never touch the temp file.
+fn run_ps_via_file(script: &str, stdin: Option<Vec<u8>>) -> Result<String, String> {
     // Ensure script exceptions always terminate PowerShell with a non-zero exit code.
     let wrapped_script = format!(
         r#"$ErrorActionPreference = 'Stop'
@@ -104,6 +152,7 @@ try {{
             "-File",
             &script_path.to_string_lossy(),
         ])
+        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
@@ -115,14 +164,41 @@ try {{
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
-    let output = cmd.output()
-        .map_err(|e| {
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => {
             let _ = std::fs::remove_file(&script_path);
-            format!("Failed to start PowerShell: {}", e)
-        })?;
+            if let Some(mut payload) = stdin {
+                payload.fill(0);
+            }
+            return Err(format!("Failed to start PowerShell: {}", e));
+        }
+    };
+
+    // Write standard input on its own thread so a full stdout pipe cannot
+    // deadlock against it. The buffer is zeroed once written.
+    let writer = match (stdin, child.stdin.take()) {
+        (Some(mut payload), Some(mut pipe)) => Some(thread::spawn(move || {
+            let result = pipe.write_all(&payload).and_then(|_| pipe.flush());
+            payload.fill(0);
+            result
+        })),
+        (Some(mut payload), None) => {
+            payload.fill(0);
+            None
+        }
+        (None, _) => None,
+    };
+
+    let output = child.wait_with_output();
+    if let Some(handle) = writer {
+        let _ = handle.join();
+    }
 
     // Clean up the temp file.
     let _ = std::fs::remove_file(&script_path);
+
+    let output = output.map_err(|e| format!("Failed to run PowerShell: {}", e))?;
 
     if output.status.success() {
         let stdout = decode_ps_output(&output.stdout);
@@ -176,7 +252,7 @@ fn run_ps_via_session(script: &str) -> Result<String, SessionRunError> {
 fn write_temp_script(script: &str) -> Result<std::path::PathBuf, String> {
     let temp_dir = std::env::temp_dir();
     let seq = SCRIPT_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let file_name = format!("fuzzydir_{}_{}.ps1", std::process::id(), seq);
+    let file_name = format!("canopy_{}_{}.ps1", std::process::id(), seq);
     let script_path = temp_dir.join(&file_name);
 
     std::fs::write(&script_path, script)
@@ -491,4 +567,77 @@ fn decode_utf16_be(bytes: &[u8]) -> String {
         units.push(u16::from_be_bytes([hi, lo]));
     }
     String::from_utf16_lossy(&units)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AWKWARD_PASSWORD: &str = "P\u{2018}a\u{2019}s\u{201A}s\u{201B}'\"`$(whoami);|&()\u{00e9}";
+
+    fn test_creds() -> AdCredentials {
+        AdCredentials {
+            domain: "EXAMPLE".to_string(),
+            username: "admin".to_string(),
+            password: AWKWARD_PASSWORD.to_string(),
+        }
+    }
+
+    #[test]
+    fn elevated_script_text_never_contains_the_password() {
+        let invocation = build_ad_invocation(&test_creds(), "Write-Output 'action'");
+        let encoded = BASE64.encode(AWKWARD_PASSWORD.as_bytes());
+
+        assert!(!invocation.script.contains(AWKWARD_PASSWORD));
+        assert!(!invocation.script.contains(&encoded));
+        assert!(!invocation.script.contains("ConvertTo-SecureString"));
+        assert!(invocation.script.starts_with(CREDENTIAL_READER));
+    }
+
+    #[test]
+    fn elevated_stdin_carries_user_and_password() {
+        let invocation = build_ad_invocation(&test_creds(), "");
+        let text = String::from_utf8(invocation.stdin).expect("stdin is ASCII base64");
+        let lines: Vec<&str> = text.split('\n').collect();
+
+        assert_eq!(BASE64.decode(lines[0]).unwrap(), br"EXAMPLE\admin");
+        assert_eq!(BASE64.decode(lines[1]).unwrap(), AWKWARD_PASSWORD.as_bytes());
+    }
+
+    #[test]
+    fn credential_user_keeps_an_existing_domain_prefix() {
+        let mut creds = test_creds();
+        creds.username = r"OTHER\svc".to_string();
+        assert_eq!(credential_user(&creds), r"OTHER\svc");
+    }
+
+    #[test]
+    fn temp_scripts_use_the_canopy_prefix() {
+        let path = write_temp_script("# test").expect("temp script written");
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let _ = std::fs::remove_file(&path);
+        assert!(name.starts_with("canopy_"), "unexpected temp name {name}");
+    }
+
+    /// Runs the real credential reader in Windows PowerShell and reads back
+    /// the credential it built.
+    #[cfg(windows)]
+    #[test]
+    fn powershell_builds_the_credential_from_stdin() {
+        let output = execute_ad_script(
+            &test_creds(),
+            r#"@{
+    user = (([int[]][char[]]$cred.UserName) -join ',')
+    password = (([int[]][char[]]$cred.GetNetworkCredential().Password) -join ',')
+    leftover = @(Get-Variable -Name '__canopy*' -ErrorAction SilentlyContinue).Count
+} | ConvertTo-Json -Compress"#,
+        )
+        .expect("PowerShell should run the elevated script");
+
+        let value: serde_json::Value = serde_json::from_str(output.trim()).expect("JSON output");
+        let expected = |s: &str| s.chars().map(|c| (c as u32).to_string()).collect::<Vec<_>>().join(",");
+        assert_eq!(value["user"], expected(r"EXAMPLE\admin"));
+        assert_eq!(value["password"], expected(AWKWARD_PASSWORD));
+        assert_eq!(value["leftover"], 0);
+    }
 }

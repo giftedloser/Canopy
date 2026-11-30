@@ -52,7 +52,7 @@ The write path is intentionally more conservative:
 1. The frontend requests elevation for a specific action.
 2. The user provides privileged credentials in the elevation dialog.
 3. Credentials are used for that operation only.
-4. The backend injects the credential block into the allowlisted PowerShell command.
+4. The backend starts PowerShell with fixed script text and sends the credential on standard input. The script builds the `PSCredential` from it, so the password never appears in script text, temp files or logs.
 5. Credentials are discarded after the request completes.
 
 Write operations do not use the shared read session.
