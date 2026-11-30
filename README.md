@@ -115,6 +115,7 @@ To work on the UI without a domain, run `npm run dev` and open it in a browser. 
 ### Production Build
 
 ```bash
+cargo install cargo-about --version 0.9.3 --locked --features cli
 npm run tauri:build
 ```
 

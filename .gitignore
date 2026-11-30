@@ -8,6 +8,8 @@ coverage/
 
 # Rust / Tauri build output
 src-tauri/target/
+src-tauri/licenses/THIRD_PARTY_LICENSES.html
+src-tauri/licenses/THIRD_PARTY_NPM.txt
 
 # Local environment and secrets
 .env

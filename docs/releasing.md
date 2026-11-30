@@ -9,13 +9,18 @@
    - `src-tauri/Cargo.lock`
    - `src-tauri/tauri.conf.json`
 2. Update `CHANGELOG.md`.
-3. Run:
+3. Install the notice generator once, then run the release checks and build:
 
 ```bash
+cargo install cargo-about --version 0.9.3 --locked --features cli
 cargo check --manifest-path src-tauri/Cargo.toml
 npm run build
 npm run tauri:build
 ```
+
+The Tauri build regenerates both third-party notices before bundling. Both
+Windows installers place the Rust HTML notice, npm text notice, Canopy MIT
+license, and font licenses under the installed `licenses\` directory.
 
 4. Commit the release preparation changes.
 5. Create an annotated tag:

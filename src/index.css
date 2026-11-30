@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ─── Fonts ────────────────────────────────────────────────── */
-/* Bundled with the app (SIL OFL 1.1, licenses in public/licenses/fonts) so the */
+/* Bundled with the app (SIL OFL 1.1, licenses in src-tauri/licenses/fonts) so the */
 /* content security policy can keep font-src to 'self'. */
 @import "@fontsource/plus-jakarta-sans/latin-400.css";
 @import "@fontsource/plus-jakarta-sans/latin-500.css";
