@@ -25,7 +25,7 @@
   },
   "bundle": {
     "active": true,
-    "publisher": "LoserLabs LLC",
+    "publisher": "Marshall Jarvis (giftedloser)",
     "targets": "all",
     "resources": {
       "../LICENSE": "licenses/LICENSE",
