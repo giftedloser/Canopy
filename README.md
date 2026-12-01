@@ -170,6 +170,17 @@ Read more in [docs/security-model.md](docs/security-model.md) and [SECURITY.md](
 
 Pull requests are welcome under the same MIT license. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions and guidelines.
 
+## Security
+
+Canopy was audited and hardened in November 2026:
+
+1. Admin credentials pass to PowerShell through standard input. They never appear in script text, temp files or logs.
+2. Every value reaches PowerShell as data, never as code, so names and paths from the directory can't inject commands.
+3. The app runs under a strict content security policy with no shell access from the interface, and fonts ship inside the app.
+4. Write actions still require an explicit elevation prompt.
+
+Tests run on Windows in CI, and dependencies are audited weekly. Report a vulnerability privately through **Security → Report a vulnerability**.
+
 ## License
 
 [MIT](LICENSE) &copy; 2026 Marshall Jarvis (giftedloser)
