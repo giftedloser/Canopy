@@ -51,22 +51,30 @@ interface PersistedQueryEnvelope {
   entries: PersistedQueryEntry[];
 }
 
+type QueryCacheStore = Pick<Storage, "getItem" | "setItem">;
+
+// Directory data stays in this process's memory and is gone when Canopy closes: nothing here is
+// written to disk. Caches that 1.0.3 and earlier wrote to local storage are removed the first time
+// this runs.
+const memoryCache = new Map<string, string>();
+const memoryStorage: QueryCacheStore = {
+  getItem: (key) => memoryCache.get(key) ?? null,
+  setItem: (key, value) => {
+    memoryCache.set(key, value);
+  },
+};
 let clearedDiskCache = false;
 
-// Directory data lives in session storage, which WebView2 keeps in memory and drops when Canopy
-// closes, so it is never written to disk. Caches that 1.0.3 and earlier wrote to local storage are
-// removed the first time this runs.
-function getStorage(): Storage | null {
-  if (typeof window === "undefined") return null;
-  try {
-    if (!clearedDiskCache) {
+function getStorage(): QueryCacheStore | null {
+  if (!clearedDiskCache && typeof window !== "undefined") {
+    clearedDiskCache = true;
+    try {
       window.localStorage.removeItem(STORAGE_KEY);
-      clearedDiskCache = true;
+    } catch {
+      // No local storage to clear.
     }
-    return window.sessionStorage;
-  } catch {
-    return null;
   }
+  return memoryStorage;
 }
 
 function getQueryRoot(queryKey: QueryKey): string | null {
