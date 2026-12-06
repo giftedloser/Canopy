@@ -63,7 +63,6 @@
     "@tauri-apps/plugin-shell": "^2",
     "class-variance-authority": "^0.7",
     "clsx": "^2",
-    "cmdk": "^1",
     "lucide-react": "^0.475",
     "react": "^19",
     "react-dom": "^19",

@@ -51,13 +51,30 @@ interface PersistedQueryEnvelope {
   entries: PersistedQueryEntry[];
 }
 
-function getStorage(): Storage | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
+type QueryCacheStore = Pick<Storage, "getItem" | "setItem">;
+
+// Directory data stays in this process's memory and is gone when Canopy closes: nothing here is
+// written to disk. Caches that 1.0.3 and earlier wrote to local storage are removed the first time
+// this runs.
+const memoryCache = new Map<string, string>();
+const memoryStorage: QueryCacheStore = {
+  getItem: (key) => memoryCache.get(key) ?? null,
+  setItem: (key, value) => {
+    memoryCache.set(key, value);
+  },
+};
+let clearedDiskCache = false;
+
+function getStorage(): QueryCacheStore | null {
+  if (!clearedDiskCache && typeof window !== "undefined") {
+    clearedDiskCache = true;
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // No local storage to clear.
+    }
   }
+  return memoryStorage;
 }
 
 function getQueryRoot(queryKey: QueryKey): string | null {
