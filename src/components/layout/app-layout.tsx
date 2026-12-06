@@ -26,7 +26,6 @@ import {
   TreePine,
   WifiOff,
   Loader2,
-  Command,
   ChevronRight,
   RefreshCw,
   X,
@@ -168,20 +167,22 @@ export function AppLayout() {
       <div className="flex-1 flex flex-col min-w-0">
         {/* Header */}
         <header
-          className="flex items-center h-[52px] px-4 border-b border-border bg-background/90 backdrop-blur-md shrink-0"
+          className="flex items-center h-[52px] px-4 border-b border-border bg-background shrink-0"
         >
           {/* Left: breadcrumb */}
           <div className="flex items-center gap-2 min-w-0">
             {/* Search button */}
             <button
               onClick={() => setShowSearch(true)}
-              className="interactive-control group flex items-center gap-2 h-8 px-3 rounded-md border border-border bg-secondary/60 hover:bg-secondary hover:border-primary/30 text-muted-foreground text-[12px] transition-all hover:shadow-sm"
+              type="button"
+              aria-label="Search the directory (Ctrl+K)"
+              className="interactive-control group flex items-center gap-2 h-8 pl-2.5 pr-1.5 rounded-md border border-input bg-card hover:border-muted-foreground/50 text-muted-foreground text-xs"
             >
-              <Search className="w-3.5 h-3.5 text-muted-foreground/60 group-hover:text-primary transition-colors" />
-              <span className="hidden sm:inline">Search...</span>
-              <span className="hidden sm:flex items-center gap-0.5 ml-2 opacity-60">
-                <Command className="w-2.5 h-2.5" />
-                <span className="font-mono text-[10px]">K</span>
+              <Search className="w-3.5 h-3.5 group-hover:text-foreground transition-colors" />
+              <span className="hidden sm:inline min-w-[120px] text-left">Search</span>
+              <span className="hidden sm:flex items-center gap-0.5">
+                <kbd>Ctrl</kbd>
+                <kbd>K</kbd>
               </span>
             </button>
 
@@ -191,8 +192,8 @@ export function AppLayout() {
                 className="flex items-center gap-2 min-w-0 select-none"
                 onMouseDown={handleTitleBarMouseDown}
               >
-                <ChevronRight className="w-3 h-3 text-border" />
-                <span className="text-[12px] font-medium text-muted-foreground">{pageLabel}</span>
+                <ChevronRight aria-hidden className="w-3 h-3 text-muted-foreground" />
+                <span className="text-sm font-medium text-foreground">{pageLabel}</span>
               </div>
             )}
           </div>
@@ -232,8 +233,9 @@ export function AppLayout() {
                   }
                 }}
                 disabled={isRefreshing}
-                className="flex items-center justify-center w-8 h-8 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                className="flex items-center justify-center w-8 h-8 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary disabled:opacity-50 transition-colors"
                 title="Refresh this page"
+                aria-label="Refresh this page"
               >
                 <RefreshCw className={cn("w-3.5 h-3.5", isRefreshing && "animate-spin")} />
               </button>
@@ -252,7 +254,7 @@ export function AppLayout() {
               }}
               disabled={autoConnecting}
               className={cn(
-                "group flex items-center gap-2 h-8 px-3 rounded-md text-[12px] font-medium transition-all",
+                "group flex items-center gap-2 h-8 px-2.5 rounded-md text-xs font-medium transition-colors",
                 autoConnecting
                   ? "text-muted-foreground"
                   : isConnected
@@ -268,11 +270,8 @@ export function AppLayout() {
               ) : isConnected ? (
                 <>
                   {/* Animated pulse dot */}
-                  <span className="relative flex h-2 w-2 shrink-0">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-60" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-success" />
-                  </span>
-                  <span className="font-mono text-[11px] max-w-[120px] truncate">
+                  <span aria-hidden className="inline-flex rounded-full h-1.5 w-1.5 shrink-0 bg-success" />
+                  <span className="font-mono text-2xs max-w-[120px] truncate">
                     {connectionInfo?.connectedAs || "Connected"}
                   </span>
                 </>
@@ -289,6 +288,7 @@ export function AppLayout() {
             {/* Theme toggle */}
             <button
               onClick={toggleTheme}
+              aria-label="Change theme"
               className="flex items-center justify-center w-8 h-8 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
               title={
                 theme === "light" ? "Switch to dark" :
@@ -361,7 +361,7 @@ export function AppLayout() {
       <Toaster
         theme={theme === "light" ? "light" : "dark"}
         position="bottom-right"
-        toastOptions={{ className: "font-sans text-sm" }}
+        toastOptions={{ className: "font-sans text-sm rounded-lg border border-border" }}
       />
     </div>
   );

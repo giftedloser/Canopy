@@ -34,9 +34,9 @@ export default function SettingsPage() {
   const isConnected = useCredentialStore((s) => s.isConnected);
 
   return (
-    <div className="p-6 max-w-[800px] mx-auto space-y-6 animate-[fade-in_0.35s_ease-out]">
+    <div className="p-6 max-w-[800px] mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight leading-none mb-2">Settings</h1>
+        <h1 className="text-2xl font-semibold tracking-tight leading-none mb-2">Settings</h1>
         <p className="text-sm text-muted-foreground">
           Configure startup behavior and directory visibility for the application
         </p>
@@ -101,15 +101,15 @@ function LaunchAtStartupSection() {
   const busy = loading || saving;
 
   return (
-    <div className="rounded-xl border border-border bg-card overflow-hidden">
+    <div className="rounded-lg border border-border bg-card overflow-hidden">
       <div className="flex items-center justify-between p-4 border-b border-border">
         <div className="flex items-center gap-3">
           <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10 shrink-0">
             <Power className="w-4 h-4 text-primary" />
           </div>
           <div>
-            <p className="text-[13px] font-semibold">Launch at Startup</p>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-sm font-semibold">Launch at Startup</p>
+            <p className="text-2xs text-muted-foreground">
               Start Canopy automatically when you sign in to Windows
             </p>
           </div>
@@ -118,17 +118,19 @@ function LaunchAtStartupSection() {
         <button
           type="button"
           onClick={toggleStartup}
+          role="switch"
+          aria-checked={enabled}
           disabled={busy}
           className={cn(
-            "relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:opacity-60",
-            enabled ? "bg-primary" : "bg-muted-foreground/20"
+            "relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:opacity-50",
+            enabled ? "bg-primary" : "bg-input"
           )}
-          aria-label="Toggle launch at startup"
-          aria-pressed={enabled}
+          aria-label="Launch at startup"
         >
           <span
             className={cn(
-              "inline-block h-4 w-4 rounded-full bg-white transition-transform shadow-sm",
+              "inline-block h-4 w-4 rounded-full transition-transform shadow-sm",
+              enabled ? "bg-primary-foreground" : "bg-muted-foreground",
               enabled ? "translate-x-6" : "translate-x-1"
             )}
           />
@@ -138,7 +140,7 @@ function LaunchAtStartupSection() {
       <div className="flex items-center justify-between gap-3 px-4 py-3 bg-secondary/20">
         <div className="flex items-start gap-2.5">
           <Info className="w-3.5 h-3.5 text-muted-foreground/60 mt-0.5 shrink-0" />
-          <p className="text-[11px] text-muted-foreground leading-relaxed">
+          <p className="text-2xs text-muted-foreground leading-relaxed">
             {loading
               ? "Checking current startup registration..."
               : enabled
@@ -169,14 +171,14 @@ function ElevationDefaultsSection() {
   };
 
   return (
-    <div className="rounded-xl border border-border bg-card overflow-hidden">
+    <div className="rounded-lg border border-border bg-card overflow-hidden">
       <div className="flex items-center gap-3 p-4 border-b border-border">
         <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-warning/10 shrink-0">
           <ShieldAlert className="w-4 h-4 text-warning" />
         </div>
         <div>
-          <p className="text-[13px] font-semibold">Elevation Defaults</p>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-sm font-semibold">Elevation Defaults</p>
+          <p className="text-2xs text-muted-foreground">
             Pre-fill the privileged username used for write operations
           </p>
         </div>
@@ -184,7 +186,7 @@ function ElevationDefaultsSection() {
 
       <div className="p-4 space-y-3">
         <div className="space-y-1.5">
-          <label className="text-[10px] font-bold uppercase tracking-[0.07em] text-muted-foreground/60">
+          <label className="text-2xs font-mono font-medium uppercase tracking-[0.08em] text-muted-foreground">
             Admin Username
           </label>
           <div className="relative max-w-sm">
@@ -207,13 +209,13 @@ function ElevationDefaultsSection() {
         </div>
 
         <div className="flex items-start justify-between gap-3">
-          <p className="text-[11px] text-muted-foreground leading-relaxed max-w-[520px]">
+          <p className="text-2xs text-muted-foreground leading-relaxed max-w-[520px]">
             This only changes the username pre-filled in the elevation prompt. Passwords are never stored.
           </p>
           <button
             type="button"
             onClick={handleSave}
-            className="inline-flex h-8 items-center gap-1.5 px-3 rounded-md bg-primary text-primary-foreground text-[12px] font-semibold hover:opacity-90 transition-opacity"
+            className="inline-flex h-8 items-center gap-1.5 px-3 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 active:bg-primary/80 transition-colors"
           >
             <Save className="w-3.5 h-3.5" />
             Save
@@ -226,8 +228,8 @@ function ElevationDefaultsSection() {
 
 function DisconnectedSettingsNotice() {
   return (
-    <div className="rounded-xl border border-border bg-card p-8 flex items-center justify-center gap-4">
-      <div className="flex items-center justify-center w-12 h-12 rounded-2xl bg-secondary border border-border shrink-0">
+    <div className="rounded-lg border border-border bg-card p-8 flex items-center justify-center gap-4">
+      <div className="flex items-center justify-center w-12 h-12 rounded-lg bg-secondary border border-border shrink-0">
         <WifiOff className="w-5 h-5 text-muted-foreground/40" />
       </div>
       <div>
@@ -304,7 +306,7 @@ function OuScopeSection() {
 
   if (loading) {
     return (
-      <div className="rounded-xl border border-border bg-card p-8 flex items-center justify-center gap-3">
+      <div className="rounded-lg border border-border bg-card p-8 flex items-center justify-center gap-3">
         <Loader2 className="w-4 h-4 animate-spin text-primary" />
         <span className="text-sm text-muted-foreground">Loading organizational units...</span>
       </div>
@@ -313,7 +315,7 @@ function OuScopeSection() {
 
   if (error) {
     return (
-      <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4">
+      <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-4">
         <p className="text-sm font-semibold text-destructive">Failed to load OU tree</p>
         <p className="text-xs text-muted-foreground mt-1">{error}</p>
       </div>
@@ -321,7 +323,7 @@ function OuScopeSection() {
   }
 
   return (
-    <div className="rounded-xl border border-border bg-card overflow-hidden">
+    <div className="rounded-lg border border-border bg-card overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between p-4 border-b border-border">
         <div className="flex items-center gap-3">
@@ -329,8 +331,8 @@ function OuScopeSection() {
             <FolderTree className="w-4 h-4 text-primary" />
           </div>
           <div>
-            <p className="text-[13px] font-semibold">OU Scope</p>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-sm font-semibold">OU Scope</p>
+            <p className="text-2xs text-muted-foreground">
               Restrict the interface to specific organizational units
             </p>
           </div>
@@ -339,14 +341,18 @@ function OuScopeSection() {
         {/* Enable/disable toggle */}
         <button
           onClick={toggleScopeActive}
+          role="switch"
+          aria-checked={localActive}
+          aria-label="Limit to OU scope"
           className={cn(
             "relative inline-flex h-6 w-11 items-center rounded-full transition-colors",
-            localActive ? "bg-primary" : "bg-muted-foreground/20"
+            localActive ? "bg-primary" : "bg-input"
           )}
         >
           <span
             className={cn(
-              "inline-block h-4 w-4 rounded-full bg-white transition-transform shadow-sm",
+              "inline-block h-4 w-4 rounded-full transition-transform shadow-sm",
+              localActive ? "bg-primary-foreground" : "bg-muted-foreground",
               localActive ? "translate-x-6" : "translate-x-1"
             )}
           />
@@ -357,7 +363,7 @@ function OuScopeSection() {
       {!localActive && (
         <div className="flex items-start gap-2.5 px-4 py-3 bg-secondary/30 border-b border-border">
           <Info className="w-3.5 h-3.5 text-muted-foreground/60 mt-0.5 shrink-0" />
-          <p className="text-[11px] text-muted-foreground leading-relaxed">
+          <p className="text-2xs text-muted-foreground leading-relaxed">
             Scope filtering is disabled. All organizational units are visible. Enable the toggle above to restrict visibility.
           </p>
         </div>
@@ -391,14 +397,14 @@ function OuScopeSection() {
 
       {/* Footer */}
       <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-secondary/20">
-        <p className="text-[11px] text-muted-foreground font-mono">
+        <p className="text-2xs text-muted-foreground font-mono">
           {localEnabled.size} of {totalOus} OUs selected
         </p>
         <div className="flex items-center gap-2">
           {dirty && (
             <button
               onClick={handleReset}
-              className="h-7 px-3 rounded-md text-[12px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+              className="h-7 px-3 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
             >
               Discard
             </button>
@@ -406,7 +412,7 @@ function OuScopeSection() {
           <button
             onClick={handleSave}
             disabled={!dirty}
-            className="h-7 px-4 rounded-md bg-primary text-primary-foreground text-[12px] font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
+            className="h-8 px-3 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 active:bg-primary/80 disabled:opacity-50 transition-colors"
           >
             Save
           </button>
@@ -484,7 +490,7 @@ function OuTreeItem({
 
         {/* Label */}
         <span
-          className="text-[12px] font-medium truncate cursor-default select-none"
+          className="text-xs font-medium truncate cursor-default select-none"
           onClick={() => onToggle(node.dn)}
         >
           {node.name}

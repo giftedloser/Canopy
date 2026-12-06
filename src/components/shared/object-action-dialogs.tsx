@@ -26,12 +26,12 @@ function ActionDialogShell({
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-[520px] mx-4 bg-card border border-border rounded-xl shadow-2xl animate-[scale-in_0.18s_cubic-bezier(0.16,1,0.3,1)]">
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className="relative w-full max-w-[520px] mx-4 bg-card border border-border rounded-lg shadow-lg animate-scale-in">
         <div className="px-5 py-4 border-b border-border flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-[14px] font-bold">{title}</h2>
-            {subtitle && <p className="text-[11px] text-muted-foreground mt-1">{subtitle}</p>}
+            <h2 className="text-base font-semibold">{title}</h2>
+            {subtitle && <p className="text-2xs text-muted-foreground mt-1">{subtitle}</p>}
           </div>
           <button
             type="button"
@@ -93,7 +93,7 @@ export function MoveToOuDialog({
           <button
             type="button"
             onClick={onClose}
-            className="h-8 px-4 rounded-md text-[12px] font-medium text-muted-foreground hover:bg-secondary transition-colors"
+            className="h-8 px-4 rounded-md text-xs font-medium text-muted-foreground hover:bg-secondary transition-colors"
           >
             Cancel
           </button>
@@ -101,7 +101,7 @@ export function MoveToOuDialog({
             type="button"
             onClick={() => selectedOu && onConfirm(selectedOu)}
             disabled={loading || !selectedOu || selectedSameAsCurrent}
-            className="h-8 px-4 rounded-md bg-primary text-primary-foreground text-[12px] font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
+            className="h-8 px-3 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 active:bg-primary/80 disabled:opacity-50 transition-colors"
           >
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Move"}
           </button>
@@ -153,8 +153,8 @@ export function MoveToOuDialog({
                   <div className="flex items-start gap-2.5">
                     <FolderTree className="w-3.5 h-3.5 text-primary mt-0.5 shrink-0" />
                     <div className="min-w-0">
-                      <p className="text-[12px] font-medium truncate">{ou.name}</p>
-                      <p className="text-[10px] font-mono text-muted-foreground truncate">{ou.dn}</p>
+                      <p className="text-xs font-medium truncate">{ou.name}</p>
+                      <p className="text-2xs font-mono text-muted-foreground truncate">{ou.dn}</p>
                     </div>
                   </div>
                 </button>
@@ -164,7 +164,7 @@ export function MoveToOuDialog({
         </div>
 
         {selectedSameAsCurrent && (
-          <p className="text-[11px] text-warning">
+          <p className="text-2xs text-warning">
             This object is already in the selected OU.
           </p>
         )}
@@ -198,7 +198,7 @@ export function GroupPickerDialog({
           <button
             type="button"
             onClick={onClose}
-            className="h-8 px-4 rounded-md text-[12px] font-medium text-muted-foreground hover:bg-secondary transition-colors"
+            className="h-8 px-4 rounded-md text-xs font-medium text-muted-foreground hover:bg-secondary transition-colors"
           >
             Cancel
           </button>
@@ -206,7 +206,7 @@ export function GroupPickerDialog({
             type="button"
             onClick={() => selectedGroup && onConfirm(selectedGroup)}
             disabled={loading || !selectedGroup}
-            className="h-8 px-4 rounded-md bg-primary text-primary-foreground text-[12px] font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
+            className="h-8 px-3 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 active:bg-primary/80 disabled:opacity-50 transition-colors"
           >
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Add to Group"}
           </button>
@@ -258,8 +258,8 @@ export function GroupPickerDialog({
                   <div className="flex items-start gap-2.5">
                     <UsersIcon className="w-3.5 h-3.5 text-primary mt-0.5 shrink-0" />
                     <div className="min-w-0">
-                      <p className="text-[12px] font-medium truncate">{group.Name}</p>
-                      <p className="text-[10px] text-muted-foreground truncate">
+                      <p className="text-xs font-medium truncate">{group.Name}</p>
+                      <p className="text-2xs text-muted-foreground truncate">
                         {[group.GroupCategory, group.GroupScope].filter(Boolean).join(" · ")}
                       </p>
                     </div>

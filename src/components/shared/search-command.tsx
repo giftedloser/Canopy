@@ -68,9 +68,9 @@ const typeIcons = {
 } as const;
 
 const typeBadge: Record<string, string> = {
-  user:     "bg-blue-500/10 text-blue-400",
-  computer: "bg-amber-500/10 text-amber-400",
-  group:    "bg-emerald-500/10 text-emerald-400",
+  user:     "bg-secondary text-muted-foreground",
+  computer: "bg-secondary text-muted-foreground",
+  group:    "bg-secondary text-muted-foreground",
   page:     "bg-secondary text-muted-foreground",
 };
 
@@ -299,15 +299,15 @@ export function SearchCommand({ open, onOpenChange }: SearchCommandProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-[18vh]">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => onOpenChange(false)} />
+      <div className="absolute inset-0 bg-black/50" onClick={() => onOpenChange(false)} />
 
-      <div className="relative w-full max-w-[540px] mx-4 animate-[scale-in_0.18s_cubic-bezier(0.16,1,0.3,1)]">
-        <div className="bg-popover border border-border rounded-xl shadow-2xl overflow-hidden">
+      <div className="relative w-full max-w-[540px] mx-4 animate-scale-in">
+        <div className="bg-popover border border-border rounded-lg shadow-lg overflow-hidden">
           {/* Input */}
           <div className="flex items-center gap-3 px-4 border-b border-border">
             {loading
               ? <Loader2 className="w-4 h-4 text-primary animate-spin shrink-0" />
-              : <Search  className="w-4 h-4 text-muted-foreground/50 shrink-0" />
+              : <Search  aria-hidden className="w-4 h-4 text-muted-foreground shrink-0" />
             }
             <input
               autoFocus
@@ -323,11 +323,14 @@ export function SearchCommand({ open, onOpenChange }: SearchCommandProps) {
               data-lpignore="true"
               data-1p-ignore="true"
               data-form-type="other"
-              className="flex-1 h-12 bg-transparent text-[14px] placeholder:text-muted-foreground/40 focus:outline-none"
+              aria-label="Search the directory"
+              className="flex-1 h-12 bg-transparent text-base placeholder:text-muted-foreground focus:outline-none focus-visible:outline-none"
             />
             <button
+              type="button"
               onClick={() => onOpenChange(false)}
-              className="p-1 rounded text-muted-foreground/40 hover:text-muted-foreground transition-colors"
+              aria-label="Close search"
+              className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -348,21 +351,21 @@ export function SearchCommand({ open, onOpenChange }: SearchCommandProps) {
                     onClick={() => handleSelect(result)}
                     onMouseEnter={() => setSelected(i)}
                     className={cn(
-                      "interactive-list-item flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-left transition-colors",
+                      "interactive-list-item flex items-center gap-3 w-full px-3 py-2 rounded-md text-left transition-colors",
                       selected === i
                         ? "bg-primary/12 text-foreground"
                         : "text-muted-foreground hover:bg-secondary/50"
                     )}
                   >
                     <div className={cn(
-                      "flex items-center justify-center w-8 h-8 rounded-lg shrink-0 transition-colors",
+                      "flex items-center justify-center w-8 h-8 rounded-md shrink-0 transition-colors",
                       selected === i ? "bg-primary/15" : "bg-secondary"
                     )}>
-                      <Icon className={cn("w-4 h-4", selected === i ? "text-primary" : "")} />
+                      <Icon aria-hidden className={cn("w-4 h-4", selected === i ? "text-primary" : "")} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="text-[13px] font-medium truncate">{result.name}</div>
-                      <div className="text-[11px] text-muted-foreground truncate font-mono">{result.detail}</div>
+                      <div className="text-sm font-medium truncate">{result.name}</div>
+                      <div className="text-2xs text-muted-foreground truncate font-mono">{result.detail}</div>
                     </div>
                     <span className={cn("badge shrink-0", typeBadge[result.type])}>
                       {result.type}
@@ -375,13 +378,13 @@ export function SearchCommand({ open, onOpenChange }: SearchCommandProps) {
 
           {/* Footer */}
           <div className="flex items-center gap-4 px-4 py-2.5 border-t border-border">
-            <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground/50">
+            <span className="flex items-center gap-1.5 text-2xs text-muted-foreground">
               <kbd>↑↓</kbd> Navigate
             </span>
-            <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground/50">
+            <span className="flex items-center gap-1.5 text-2xs text-muted-foreground">
               <kbd>↵</kbd> Select
             </span>
-            <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground/50">
+            <span className="flex items-center gap-1.5 text-2xs text-muted-foreground">
               <kbd>esc</kbd> Close
             </span>
           </div>

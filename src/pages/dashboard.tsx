@@ -19,7 +19,6 @@ import {
   KeyRound,
   Loader2,
   AlertTriangle,
-  WifiOff,
   Server,
   Network,
   Building2,
@@ -30,6 +29,7 @@ import {
   ShieldAlert,
   User,
 } from "lucide-react";
+import { NotConnectedState } from "@/components/shared/states";
 
 const DashboardOverview = lazy(() => import("@/components/dashboard/dashboard-overview"));
 
@@ -76,22 +76,12 @@ export default function Dashboard() {
 
   if (!isConnected) {
     return (
-      <div className="flex flex-col items-center justify-center h-full gap-5">
-        <div className="flex items-center justify-center w-16 h-16 rounded-2xl bg-secondary border border-border">
-          <WifiOff className="w-7 h-7 text-muted-foreground/40" />
-        </div>
-        <div className="text-center space-y-1">
-          <p className="text-base font-semibold text-foreground">Not Connected</p>
-          <p className="text-sm text-muted-foreground">
-            Connect to Active Directory to view the dashboard
-          </p>
-        </div>
-      </div>
+      <NotConnectedState message="Connect to Active Directory to view the dashboard." />
     );
   }
 
   return (
-    <div className="p-6 max-w-[1280px] mx-auto space-y-6 animate-[fade-in_0.35s_ease-out]">
+    <div className="p-6 max-w-[1280px] mx-auto space-y-6">
       {/* Domain header */}
       <DomainHeader connectionInfo={connectionInfo} />
 
@@ -148,18 +138,18 @@ function DomainHeader({ connectionInfo }: { connectionInfo: any }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight leading-none mb-2">Dashboard</h1>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted-foreground font-mono">
+        <h1 className="text-2xl font-semibold tracking-tight leading-none mb-2">Dashboard</h1>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground font-mono">
           <span className="flex items-center gap-1.5">
-            <Network className="w-3 h-3 text-primary" />
+            <Network aria-hidden className="w-3 h-3" />
             {connectionInfo.domainName}
           </span>
           <span className="flex items-center gap-1.5">
-            <Server className="w-3 h-3 text-muted-foreground/50" />
+            <Server aria-hidden className="w-3 h-3" />
             {connectionInfo.activeServer}
           </span>
           <span className="flex items-center gap-1.5">
-            <Building2 className="w-3 h-3 text-muted-foreground/50" />
+            <Building2 aria-hidden className="w-3 h-3" />
             {connectionInfo.connectedAs}
           </span>
         </div>
@@ -191,61 +181,44 @@ function StatsSection({
         <button
           type="button"
           onClick={() => onOpenUsers("locked")}
-          className="relative w-full overflow-hidden flex items-center gap-4 p-4 rounded-xl border border-destructive/25 bg-destructive/[0.04] alert-glow animate-[fade-in_0.3s_ease-out] text-left transition-colors hover:bg-destructive/[0.06]"
+          className="w-full flex items-center gap-3 px-4 py-3 rounded-lg border border-destructive/30 bg-destructive/[0.06] text-left transition-colors hover:bg-destructive/10 hover:border-destructive/50"
         >
-          <div className="relative flex items-center justify-center w-10 h-10 rounded-xl bg-destructive/10 shrink-0">
-            <LockKeyhole className="w-5 h-5 text-destructive" />
-            <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[9px] font-bold text-white">
-              {lockedCount > 9 ? "9+" : lockedCount}
-            </span>
-          </div>
+          <LockKeyhole className="w-4 h-4 text-destructive shrink-0" />
           <div>
             <p className="text-sm font-semibold text-destructive">
               {lockedCount} account{lockedCount !== 1 ? "s" : ""} locked out
             </p>
-            <p className="text-[12px] text-muted-foreground mt-0.5">
-              Users are unable to sign in until their accounts are unlocked
+            <p className="text-xs text-muted-foreground">
+              They can't sign in until they're unlocked
             </p>
           </div>
-          <div
-            className="absolute inset-0 pointer-events-none opacity-[0.03]"
-            style={{
-              backgroundImage: "repeating-linear-gradient(45deg, currentColor 0, currentColor 1px, transparent 0, transparent 50%)",
-              backgroundSize: "8px 8px",
-            }}
-          />
         </button>
       )}
 
       {/* Expanded stat grid — 5 columns on large, 2 on small */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 card-stagger">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <StatCard
           icon={Users}
           label="Total Users"
           value={stats?.total_users ?? 0}
-          accentClass="text-primary bg-primary/10"
-          featured
           onClick={() => onOpenUsers("all")}
         />
         <StatCard
           icon={UserCheck}
           label="Enabled"
           value={stats?.enabled_users ?? 0}
-          accentClass="text-success bg-success/10"
           onClick={() => onOpenUsers("enabled")}
         />
         <StatCard
           icon={UserX}
           label="Disabled"
           value={stats?.disabled_users ?? 0}
-          accentClass="text-muted-foreground bg-muted"
           onClick={() => onOpenUsers("disabled")}
         />
         <StatCard
           icon={LockKeyhole}
           label="Locked Out"
           value={lockedCount}
-          accentClass="text-destructive bg-destructive/10"
           danger={lockedCount > 0}
           onClick={() => onOpenUsers("locked")}
         />
@@ -253,21 +226,18 @@ function StatsSection({
           icon={Monitor}
           label="Computers"
           value={stats?.total_computers ?? 0}
-          accentClass="text-warning bg-warning/10"
           onClick={onOpenComputers}
         />
         <StatCard
           icon={ShieldCheck}
           label="Groups"
           value={stats?.total_groups ?? 0}
-          accentClass="text-blue-500 bg-blue-500/10"
           onClick={onOpenGroups}
         />
         <StatCard
           icon={Clock}
           label="Expiring PW"
           value={stats?.expiring_passwords ?? 0}
-          accentClass="text-orange-500 bg-orange-500/10"
           danger={(stats?.expiring_passwords ?? 0) > 0}
           onClick={() => onOpenReports("expiring_passwords")}
         />
@@ -275,21 +245,18 @@ function StatsSection({
           icon={UserMinus}
           label="Inactive 90d"
           value={stats?.inactive_users ?? 0}
-          accentClass="text-amber-600 bg-amber-600/10"
           onClick={() => onOpenReports("inactive_users")}
         />
         <StatCard
           icon={Timer}
           label="Never Logged In"
           value={stats?.never_logged_in ?? 0}
-          accentClass="text-violet-500 bg-violet-500/10"
           onClick={() => onOpenReports("never_logged_in")}
         />
         <StatCard
           icon={KeySquare}
           label="PW Never Expires"
           value={stats?.password_never_expires ?? 0}
-          accentClass="text-cyan-500 bg-cyan-500/10"
           onClick={() => onOpenReports("password_never_expires")}
         />
       </div>
@@ -311,30 +278,19 @@ function PastDueGroupCard({
   const users = (members ?? []).filter((m: any) => m.ObjectClass === "user" || m.objectClass === "user");
 
   return (
-    <div className="mt-3 rounded-xl border border-border bg-card overflow-hidden">
+    <div className="mt-3 rounded-lg border border-border bg-card overflow-hidden">
       {/* Header */}
       <div className={cn(
-        "flex items-center gap-3 px-5 py-3.5 border-b border-border",
-        count > 0 ? "bg-destructive/[0.04]" : "bg-success/[0.04]"
+        "flex items-center gap-3 px-4 py-3 border-b border-border"
       )}>
-        <div className={cn(
-          "relative flex items-center justify-center w-9 h-9 rounded-xl shrink-0",
-          count > 0 ? "bg-destructive/10" : "bg-success/10"
-        )}>
-          <ShieldAlert className={cn("w-4.5 h-4.5", count > 0 ? "text-destructive" : "text-success")} />
-          {count > 0 && (
-            <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive text-[9px] font-bold text-white px-1">
-              {count > 99 ? "99+" : count}
-            </span>
-          )}
-        </div>
+        <ShieldAlert aria-hidden className={cn("w-4 h-4 shrink-0", count > 0 ? "text-destructive" : "text-success")} />
         <div className="flex-1 min-w-0">
-          <p className="text-[13px] font-semibold">
+          <p className="text-sm font-semibold">
             Security_PastDue_KB4
           </p>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-2xs text-muted-foreground">
             {pendingLoad ? "Waiting to load..." : isLoading ? "Loading..." : count > 0
-              ? `${count} user${count !== 1 ? "s" : ""} with overdue security training — at risk of lockout`
+              ? `${count} user${count !== 1 ? "s" : ""} with overdue security training, at risk of lockout`
               : "All users are current on security training"}
           </p>
         </div>
@@ -343,7 +299,7 @@ function PastDueGroupCard({
       {/* Member list */}
       {pendingLoad ? (
         <div className="flex items-center justify-center py-8">
-          <span className="text-[12px] text-muted-foreground">Load on scroll</span>
+          <span className="text-xs text-muted-foreground">Load on scroll</span>
         </div>
       ) : isLoading ? (
         <div className="flex items-center justify-center py-8">
@@ -354,16 +310,14 @@ function PastDueGroupCard({
           {users.map((m: any, i: number) => {
             const ou = getOuShort(m.DistinguishedName || m.distinguishedName || "");
             return (
-              <div key={m.SamAccountName || m.samAccountName || i} className="flex items-center gap-3 px-5 py-2.5 hover:bg-secondary/40 transition-colors">
-                <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-destructive/10 text-destructive shrink-0">
-                  <User className="w-3.5 h-3.5" />
-                </div>
+              <div key={m.SamAccountName || m.samAccountName || i} className="flex items-center gap-3 px-4 py-2.5 hover:bg-secondary/60 transition-colors">
+                <User aria-hidden className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                 <div className="flex-1 min-w-0">
-                  <p className="text-[12px] font-medium truncate">{m.Name || m.name}</p>
-                  <p className="text-[10px] text-muted-foreground font-mono truncate">{m.SamAccountName || m.samAccountName}</p>
+                  <p className="text-xs font-medium truncate">{m.Name || m.name}</p>
+                  <p className="text-2xs text-muted-foreground font-mono truncate">{m.SamAccountName || m.samAccountName}</p>
                 </div>
                 {ou && (
-                  <span className="text-[10px] text-muted-foreground/60 truncate max-w-[160px] hidden sm:block">{ou}</span>
+                  <span className="text-2xs text-muted-foreground truncate max-w-[160px] hidden sm:block">{ou}</span>
                 )}
               </div>
             );
@@ -371,8 +325,8 @@ function PastDueGroupCard({
         </div>
       ) : (
         <div className="flex flex-col items-center justify-center py-8 gap-1">
-          <ShieldCheck className="w-5 h-5 text-success/60" />
-          <p className="text-[12px] text-muted-foreground">No past-due users</p>
+          <ShieldCheck aria-hidden className="w-5 h-5 text-success" />
+          <p className="text-xs text-muted-foreground">No past-due users</p>
         </div>
       )}
     </div>
@@ -401,7 +355,7 @@ function normalizeUserIdentity(value: string) {
 
 function QuickActionBadge({ children }: { children: React.ReactNode }) {
   return (
-    <span className="rounded-full border border-primary/20 bg-primary/[0.08] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-foreground/85">
+    <span className="rounded-full border border-border bg-secondary px-2 text-2xs font-mono font-medium uppercase tracking-[0.08em] leading-[18px] text-muted-foreground">
       {children}
     </span>
   );
@@ -409,7 +363,7 @@ function QuickActionBadge({ children }: { children: React.ReactNode }) {
 
 function QuickActionFieldLabel({ children }: { children: React.ReactNode }) {
   return (
-    <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+    <label className="mb-1.5 block text-2xs font-mono font-medium uppercase tracking-[0.08em] text-muted-foreground">
       {children}
     </label>
   );
@@ -424,19 +378,12 @@ function QuickActionButton({
   disabled?: boolean;
   onClick: () => void;
 }) {
-  const buttonStyle = {
-    backgroundColor: "color-mix(in srgb, var(--color-primary) 14%, var(--color-card))",
-    borderColor: "color-mix(in srgb, var(--color-primary) 24%, var(--color-border))",
-    color: "color-mix(in srgb, var(--color-primary) 52%, var(--color-foreground))",
-    boxShadow: "0 4px 12px hsl(222 25% 12% / 0.05)",
-  } as const;
-
   return (
     <button
       onClick={onClick}
       disabled={disabled}
-      style={buttonStyle}
-      className="interactive-control inline-flex h-9 min-w-[138px] items-center justify-center rounded-md border px-4 text-[12px] font-semibold tracking-[0.01em] transition-[transform,opacity,box-shadow,background-color,border-color,color] duration-150 hover:opacity-95 disabled:translate-y-0 disabled:opacity-40"
+      type="button"
+      className="inline-flex h-8 min-w-[132px] items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 active:bg-primary/80 disabled:opacity-50"
     >
       {children}
     </button>
@@ -459,7 +406,7 @@ function QuickActionStatusLine({
       ? "text-destructive"
       : "text-muted-foreground";
 
-  return <p className={`min-h-4 text-[11px] leading-4 ${toneClass}`}>{message}</p>;
+  return <p className={`min-h-4 text-2xs leading-4 ${toneClass}`}>{message}</p>;
 }
 
 function QuickActionCheckbox({
@@ -472,12 +419,12 @@ function QuickActionCheckbox({
   children: React.ReactNode;
 }) {
   return (
-    <label className="inline-flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
+    <label className="inline-flex items-center gap-2 text-2xs font-medium text-muted-foreground">
       <input
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className="h-3.5 w-3.5 rounded border-border bg-secondary"
+        className="h-3.5 w-3.5 rounded-sm border-input accent-primary"
       />
       <span>{children}</span>
     </label>
@@ -489,51 +436,43 @@ function StatCard({
   icon: Icon,
   label,
   value,
-  accentClass,
-  featured = false,
   danger = false,
   onClick,
 }: {
   icon: any;
   label: string;
   value: number;
-  accentClass: string;
-  featured?: boolean;
   danger?: boolean;
   onClick?: () => void;
 }) {
   const cardClassName = cn(
-    "interactive-card relative overflow-hidden rounded-xl border bg-card p-4 transition-all duration-200 group",
-    danger
-      ? "border-destructive/25 hover:border-destructive/40"
-      : "border-border hover:border-border/80",
-    onClick ? "text-left hover:shadow-md cursor-pointer" : "hover:shadow-md"
+    "interactive-card relative rounded-lg border bg-card p-4 text-left group",
+    danger ? "border-destructive/30" : "border-border",
+    onClick && "cursor-pointer"
   );
 
   const content = (
     <>
-      <div className="flex items-start justify-between mb-3">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted-foreground">
+      <div className="flex items-start justify-between gap-2 mb-4">
+        <p className="text-2xs font-mono font-medium uppercase tracking-[0.08em] text-muted-foreground">
           {label}
         </p>
-        <div className={cn("flex items-center justify-center w-8 h-8 rounded-lg shrink-0", accentClass)}>
-          <Icon className="w-4 h-4" />
-        </div>
+        <Icon
+          aria-hidden
+          className={cn(
+            "w-4 h-4 shrink-0 transition-colors",
+            danger ? "text-destructive" : "text-muted-foreground group-hover:text-foreground"
+          )}
+        />
       </div>
       <p
         className={cn(
-          "text-3xl font-bold tracking-tight font-mono stat-number leading-none",
+          "text-3xl font-semibold tracking-tight tabular-nums leading-none",
           danger && "text-destructive"
         )}
       >
         {value.toLocaleString()}
       </p>
-      {featured && (
-        <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-primary/60 via-primary/20 to-transparent" />
-      )}
-      {danger && value > 0 && (
-        <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-destructive/60 via-destructive/20 to-transparent" />
-      )}
     </>
   );
 
@@ -556,7 +495,7 @@ function StatCard({
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-3">
-      <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground/60">
+      <span className="text-2xs font-mono font-medium uppercase tracking-[0.08em] text-muted-foreground">
         {children}
       </span>
       <div className="flex-1 h-px bg-border" />
@@ -569,7 +508,7 @@ function SkeletonGrid() {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
       {Array.from({ length: 10 }).map((_, i) => (
-        <div key={i} className="h-[100px] rounded-xl skeleton" />
+        <div key={i} className="h-[100px] rounded-lg skeleton" />
       ))}
     </div>
   );
@@ -578,8 +517,8 @@ function SkeletonGrid() {
 function OverviewSkeleton() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mt-3">
-      <div className="h-[280px] rounded-xl skeleton" />
-      <div className="h-[280px] rounded-xl skeleton" />
+      <div className="h-[280px] rounded-lg skeleton" />
+      <div className="h-[280px] rounded-lg skeleton" />
     </div>
   );
 }
@@ -587,7 +526,7 @@ function OverviewSkeleton() {
 /* ─── Error banner ───────────────────────────────────────────── */
 function ErrorBanner({ message }: { message: string }) {
   return (
-    <div className="flex items-center gap-3 p-4 rounded-xl border border-destructive/20 bg-destructive/5">
+    <div className="flex items-center gap-3 p-4 rounded-lg border border-destructive/20 bg-destructive/5">
       <AlertTriangle className="w-5 h-5 text-destructive shrink-0" />
       <div>
         <p className="text-sm font-semibold">Failed to load stats</p>
@@ -630,14 +569,14 @@ function QuickUnlockCard() {
   };
 
   return (
-    <div className="interactive-card h-full rounded-xl border border-border bg-card p-4">
+    <div className="interactive-card h-full rounded-lg border border-border bg-card p-4">
       <div className="mb-3 flex items-start gap-3">
         <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-warning/10 shrink-0">
           <Unlock className="w-4 h-4 text-warning" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-[13px] font-semibold">Unlock Account</p>
+            <p className="text-sm font-semibold">Unlock Account</p>
             <QuickActionBadge>Directory-wide</QuickActionBadge>
           </div>
         </div>
@@ -723,14 +662,14 @@ function QuickResetPasswordCard() {
   };
 
   return (
-    <div className="interactive-card h-full rounded-xl border border-border bg-card p-4">
+    <div className="interactive-card h-full rounded-lg border border-border bg-card p-4">
       <div className="mb-3 flex items-start gap-3">
         <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10 shrink-0">
           <KeyRound className="w-4 h-4 text-primary" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-[13px] font-semibold">Reset Password</p>
+            <p className="text-sm font-semibold">Reset Password</p>
             <QuickActionBadge>Directory-wide</QuickActionBadge>
           </div>
         </div>

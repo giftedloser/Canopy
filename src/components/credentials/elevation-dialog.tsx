@@ -48,27 +48,29 @@ export function ElevationDialog() {
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center">
       <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/50 sheet-overlay"
         onClick={handleCancel}
       />
-      <div className="relative w-full max-w-[420px] mx-4">
-        <div className="bg-card border border-border rounded-xl shadow-2xl overflow-hidden">
+      <div className="relative w-full max-w-[420px] mx-4 animate-scale-in">
+        <div className="bg-card border border-border rounded-lg shadow-lg overflow-hidden">
           <div className="relative px-6 pt-6 pb-5">
             <button
+              type="button"
               onClick={handleCancel}
+              aria-label="Close"
               className="absolute right-3 top-3 p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
-            <div className="inline-flex items-center justify-center w-10 h-10 rounded-2xl bg-warning/15 mb-3">
-              <ShieldAlert className="w-5 h-5 text-warning" />
+            <div className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-warning/10 mb-3">
+              <ShieldAlert aria-hidden className="w-4 h-4 text-warning" />
             </div>
-            <h2 className="text-[16px] font-bold tracking-tight">Elevation Required</h2>
-            <p className="text-[13px] text-muted-foreground mt-1">
+            <h2 className="text-lg font-semibold tracking-tight">Elevation required</h2>
+            <p className="text-sm text-muted-foreground mt-1">
               Enter admin credentials to continue.
             </p>
             {reason && (
-              <p className="text-[11px] text-muted-foreground/70 mt-2 font-mono bg-secondary px-2 py-1 rounded-md">{reason}</p>
+              <p className="text-2xs text-muted-foreground mt-3 font-mono bg-secondary border border-border px-2 py-1 rounded-md">{reason}</p>
             )}
           </div>
 
@@ -105,22 +107,24 @@ export function ElevationDialog() {
             />
 
             {error && (
-              <div className="flex items-start gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
+              <div role="alert" className="flex items-start gap-2 px-3 py-2.5 rounded-md bg-destructive/[0.06] border border-destructive/30">
                 <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
-                <p className="text-xs text-destructive leading-relaxed">{error}</p>
+                <p className="text-xs text-foreground">{error}</p>
               </div>
             )}
 
             <div className="flex justify-end gap-2 pt-1">
               <button
+                type="button"
                 onClick={handleCancel}
-                className="h-8 px-4 rounded-md border border-border text-[12px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                className="h-8 px-3 rounded-md border border-input bg-card text-sm font-medium text-foreground hover:bg-secondary transition-colors"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleSubmit}
-                className="h-8 px-4 rounded-md bg-primary text-primary-foreground text-[12px] font-semibold hover:opacity-90 transition-opacity"
+                className="h-8 px-3 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 active:bg-primary/80 transition-colors"
               >
                 Continue
               </button>
@@ -157,11 +161,11 @@ function InputField({
 }) {
   return (
     <div className="space-y-1.5">
-      <label className="text-[10px] font-bold uppercase tracking-[0.07em] text-muted-foreground/60">
+      <label htmlFor={name} className="label block">
         {label}
       </label>
       <div className="relative">
-        <Icon className="input-leading-icon absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground/55" />
+        <Icon aria-hidden className="input-leading-icon absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
         <input
           type={type}
           placeholder={placeholder}
@@ -169,6 +173,7 @@ function InputField({
           onChange={(e) => onChange(e.target.value)}
           autoComplete={autoComplete}
           name={name}
+          id={name}
           onKeyDown={onKeyDown}
           spellCheck={false}
           autoCorrect="off"
