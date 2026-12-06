@@ -1,6 +1,12 @@
 <a href="https://loserlabs.dev/canopy"><img src=".github/header.png" width="100%" alt="Canopy: Active Directory for help desks. TypeScript, Rust, Tauri, Windows." /></a>
 
-<p align="center"><b>Stable</b> · <a href="https://github.com/giftedloser/Canopy/releases">Download</a> · <a href="https://loserlabs.dev/canopy">loserlabs.dev/canopy</a> · <a href="LICENSE">MIT</a></p>
+<p align="center">
+  <img alt="Status: stable" src="https://img.shields.io/badge/status-stable-2FB87A?style=flat-square&labelColor=0A0B0D">
+  <a href="https://github.com/giftedloser/Canopy/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/giftedloser/Canopy?style=flat-square&label=release&color=2FB87A&labelColor=0A0B0D"></a>
+  <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-2FB87A?style=flat-square&labelColor=0A0B0D">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2FB87A?style=flat-square&labelColor=0A0B0D"></a>
+  <a href="https://loserlabs.dev/canopy"><img alt="loserlabs.dev/canopy" src="https://img.shields.io/badge/site-loserlabs.dev%2Fcanopy-2FB87A?style=flat-square&labelColor=0A0B0D"></a>
+</p>
 
 <p align="center"><img src="docs/images/dashboard.jpg" alt="Canopy dashboard: user, computer and group counts, locked-account alert, user status and operating system breakdown" width="900" /></p>
 
