@@ -21,6 +21,8 @@ export default function DirectoryPage() {
   const [selectedOu, setSelectedOu] = useState<string | null>(null);
   const [selectedOuName, setSelectedOuName] = useState<string>("");
   const { data: contents, isLoading: contentsLoading } = useOuContents(selectedOu);
+  // Every hook runs before the not-connected return, so the hook order never changes.
+  const tree = useMemo(() => (flatOus ? buildOuTree(flatOus) : []), [flatOus]);
 
   if (!isConnected) {
     return (
@@ -37,8 +39,6 @@ export default function DirectoryPage() {
       </div>
     );
   }
-
-  const tree = useMemo(() => (flatOus ? buildOuTree(flatOus) : []), [flatOus]);
 
   return (
     <div className="flex h-full animate-[fade-in_0.35s_ease-out]">
