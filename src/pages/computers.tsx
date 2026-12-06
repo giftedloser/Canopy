@@ -24,8 +24,6 @@ import {
   Clock,
   MapPin,
   Shield,
-  WifiOff,
-  AlertTriangle,
   Copy,
   Check,
   User,
@@ -34,6 +32,7 @@ import {
   MoreHorizontal,
   FolderTree,
 } from "lucide-react";
+import { EmptyState, ErrorState, LoadingState, NotConnectedState } from "@/components/shared/states";
 
 type SortKey = "Name" | "Description" | "OperatingSystem" | "LastLogonDate" | "IPv4Address" | "Enabled";
 
@@ -77,7 +76,6 @@ export default function ComputersPage() {
   const computers = data?.items ?? [];
   const totalComputers = data?.total ?? 0;
   const pageCount = data?.pageCount ?? 0;
-  const shouldAnimateRows = computers.length <= 120;
 
   const openContextMenu = (
     position: { x: number; y: number },
@@ -112,10 +110,7 @@ export default function ComputersPage() {
 
   if (!isConnected) {
     return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <WifiOff className="w-10 h-10 text-muted-foreground/30" />
-        <p className="text-sm text-muted-foreground">Connect to Active Directory to manage computers</p>
-      </div>
+      <NotConnectedState message="Connect to Active Directory to manage computers." />
     );
   }
 
@@ -125,12 +120,12 @@ export default function ComputersPage() {
       <div className="flex items-center justify-between px-5 py-3.5 border-b border-border shrink-0">
         <div className="flex items-center gap-2">
           <Monitor className="w-4 h-4 text-primary" />
-          <h1 className="text-[15px] font-bold tracking-tight">Computers</h1>
-          <span className="text-[11px] text-muted-foreground font-mono bg-secondary px-1.5 py-0.5 rounded-md ml-1">
+          <h1 className="text-lg font-semibold tracking-tight">Computers</h1>
+          <span className="text-2xs text-muted-foreground font-mono bg-secondary px-1.5 py-0.5 rounded-md ml-1">
             {totalComputers}
           </span>
           {isFetching && !isLoading && (
-            <span className="flex items-center gap-1 rounded-md border border-border bg-secondary px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <span className="flex items-center gap-1 rounded-md border border-border bg-secondary px-2 py-0.5 text-2xs font-medium text-muted-foreground">
               <Loader2 className="w-3 h-3 animate-spin" />
               Updating
             </span>
@@ -138,7 +133,7 @@ export default function ComputersPage() {
         </div>
         <button
           onClick={() => exportToCSV(computers, "ad-computers")}
-          className="flex items-center gap-1.5 h-8 px-3 rounded-md border border-border text-[12px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+          className="flex items-center gap-1.5 h-8 px-3 rounded-md border border-input bg-card text-sm font-medium text-foreground hover:bg-secondary transition-colors"
         >
           <Download className="w-3.5 h-3.5" />
           CSV
@@ -169,22 +164,11 @@ export default function ComputersPage() {
       {/* Table */}
       <div className="flex-1 overflow-auto">
         {isLoading ? (
-          <div className="flex items-center justify-center h-40">
-            <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-          </div>
+          <LoadingState />
         ) : error ? (
-          <div className="flex items-center gap-3 p-4 m-4 rounded-xl border border-destructive/20 bg-destructive/5">
-            <AlertTriangle className="w-5 h-5 text-destructive shrink-0" />
-              <div>
-              <p className="text-sm font-semibold">Failed to load computers</p>
-              <p className="text-xs text-muted-foreground mt-0.5">{formatErrorMessage(error, "Unknown error")}</p>
-            </div>
-          </div>
+          <ErrorState title="Failed to load computers" message={formatErrorMessage(error, "Unknown error")} />
         ) : computers.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-40 text-muted-foreground">
-            <Monitor className="w-8 h-8 opacity-20 mb-2" />
-            <p className="text-sm">No computers found</p>
-          </div>
+          <EmptyState icon={Monitor} title="No computers found" />
         ) : (
           <table ref={computersTableRef} className="data-table data-table-slim">
             <colgroup>
@@ -197,7 +181,7 @@ export default function ComputersPage() {
               <col style={{ width: "44px" }} />
             </colgroup>
             <thead className="sticky top-0 z-10">
-              <tr className="bg-secondary/40 backdrop-blur-sm border-b border-border">
+              <tr className="bg-background border-b border-border">
                 {([
                   ["Name",            "Name"],
                   ["Description",     "Description"],
@@ -210,7 +194,7 @@ export default function ComputersPage() {
                     key={key}
                     onClick={() => handleSort(key)}
                     className={cn(
-                      "relative text-left text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground/60 py-2.5 cursor-pointer hover:text-muted-foreground transition-colors select-none whitespace-nowrap",
+                      "relative text-left text-2xs font-mono font-medium uppercase tracking-[0.08em] text-muted-foreground py-2.5 cursor-pointer hover:text-foreground transition-colors select-none whitespace-nowrap",
                       key === "Description"
                         ? "pl-2 pr-3"
                         : key === "OperatingSystem"
@@ -278,41 +262,39 @@ export default function ComputersPage() {
                       }
                     }}
                     className={cn(
-                      "table-row-hover border-b border-border/40 hover:bg-secondary/25 cursor-pointer",
-                      shouldAnimateRows && "table-row-animate"
+                      "table-row-hover border-b border-border/40 hover:bg-secondary/60 cursor-pointer"
                     )}
                     tabIndex={0}
-                    style={shouldAnimateRows ? { animationDelay: `${Math.min(i * 12, 250)}ms` } : undefined}
                   >
                     <td className="px-4">
                       <div className="flex items-center gap-2.5">
                         <div className={cn(
                           "flex items-center justify-center w-7 h-7 rounded-lg shrink-0",
-                          comp.Enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground/50"
+                          comp.Enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
                         )}>
                           <Monitor className="w-3.5 h-3.5" />
                         </div>
                         <div className="min-w-0">
-                          <p className="text-[13px] font-medium font-mono leading-tight truncate">{comp.Name}</p>
-                          <p className="text-[10px] text-muted-foreground leading-tight truncate" title={subtext}>
+                          <p className="text-sm font-medium font-mono leading-tight truncate">{comp.Name}</p>
+                          <p className="text-2xs text-muted-foreground leading-tight truncate" title={subtext}>
                             {subtext}
                           </p>
                         </div>
                       </div>
                     </td>
                     <td className="pl-2 pr-3">
-                      <span className="text-[12px] text-muted-foreground whitespace-nowrap truncate block" title={description || "—"}>
+                      <span className="text-xs text-muted-foreground whitespace-nowrap truncate block" title={description || "—"}>
                         {description || "—"}
                       </span>
                     </td>
                     <td className="pl-5 pr-4">
-                      <span className="text-[12px] text-muted-foreground whitespace-nowrap truncate block">{comp.OperatingSystem || "—"}</span>
+                      <span className="text-xs text-muted-foreground whitespace-nowrap truncate block">{comp.OperatingSystem || "—"}</span>
                     </td>
                     <td className="px-4">
-                      <span className="text-[11px] font-mono text-muted-foreground whitespace-nowrap">{formatDate(comp.LastLogonDate)}</span>
+                      <span className="text-2xs font-mono text-muted-foreground whitespace-nowrap">{formatDate(comp.LastLogonDate)}</span>
                     </td>
                     <td className="px-4">
-                      <span className="text-[12px] font-mono text-muted-foreground whitespace-nowrap truncate block">{comp.IPv4Address || "—"}</span>
+                      <span className="text-xs font-mono text-muted-foreground whitespace-nowrap truncate block">{comp.IPv4Address || "—"}</span>
                     </td>
                     <td className="px-4">
                       <span className={cn(
@@ -337,7 +319,7 @@ export default function ComputersPage() {
                           );
                         }}
                         aria-label={`Open actions for ${comp.Name}`}
-                        className="p-1 rounded text-muted-foreground/30 hover:text-muted-foreground hover:bg-secondary transition-colors"
+                        className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
                       >
                         <MoreHorizontal className="w-4 h-4" />
                       </button>
@@ -438,8 +420,8 @@ function ComputerDetailSheet({ name, onClose }: { name: string; onClose: () => v
 
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px] sheet-overlay" onClick={onClose} />
-      <div className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-[480px] bg-card border-l border-border shadow-2xl animate-[slide-in-right_0.28s_cubic-bezier(0.16,1,0.3,1)] flex flex-col">
+      <div className="fixed inset-0 z-40 bg-black/50 sheet-overlay" onClick={onClose} />
+      <div className="fixed right-0 top-0 bottom-0 z-50 w-full max-w-[480px] bg-card border-l border-border shadow-lg animate-slide-in-right flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-5 h-14 border-b border-border shrink-0">
           <div className="flex items-center gap-3">
@@ -447,14 +429,17 @@ function ComputerDetailSheet({ name, onClose }: { name: string; onClose: () => v
               "flex items-center justify-center w-9 h-9 rounded-lg shrink-0",
               comp?.Enabled ? "bg-primary/10" : "bg-muted"
             )}>
-              <Monitor className={cn("w-4 h-4", comp?.Enabled ? "text-primary" : "text-muted-foreground/60")} />
+              <Monitor className={cn("w-4 h-4", comp?.Enabled ? "text-primary" : "text-muted-foreground")} />
             </div>
             <div>
-              <p className="text-[13px] font-bold font-mono">{name}</p>
-              <p className="text-[11px] text-muted-foreground">{comp?.OperatingSystem || "Computer"}</p>
+              <p className="text-sm font-semibold font-mono">{name}</p>
+              <p className="text-2xs text-muted-foreground">{comp?.OperatingSystem || "Computer"}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors">
+          <button onClick={onClose} className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+              type="button"
+              aria-label="Close"
+            >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -463,7 +448,7 @@ function ComputerDetailSheet({ name, onClose }: { name: string; onClose: () => v
         {comp && (
           <div className="px-5 py-2.5 border-b border-border flex items-center gap-2 shrink-0 bg-secondary/20">
             <span className={cn(
-              "badge uppercase tracking-wider",
+              "badge uppercase tracking-[0.08em]",
               comp.Enabled ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"
             )}>
               <span className={cn("w-1.5 h-1.5 rounded-full", comp.Enabled ? "bg-success" : "bg-destructive")} />
@@ -484,7 +469,7 @@ function ComputerDetailSheet({ name, onClose }: { name: string; onClose: () => v
               }}
               disabled={toggle.isPending}
               className={cn(
-                "flex items-center gap-1.5 h-7 px-2.5 rounded-md text-[11px] font-semibold transition-colors",
+                "flex items-center gap-1.5 h-7 px-2.5 rounded-md text-2xs font-semibold transition-colors",
                 comp.Enabled
                   ? "bg-destructive/10 text-destructive hover:bg-destructive/20"
                   : "bg-success/10 text-success hover:bg-success/20"
@@ -503,7 +488,7 @@ function ComputerDetailSheet({ name, onClose }: { name: string; onClose: () => v
               key={t}
               onClick={() => setTab(t)}
               className={cn(
-                "text-[12px] font-semibold py-3 border-b-2 transition-colors capitalize",
+                "text-xs font-semibold py-3 border-b-2 transition-colors capitalize",
                 tab === t
                   ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground"
@@ -521,12 +506,10 @@ function ComputerDetailSheet({ name, onClose }: { name: string; onClose: () => v
         {/* Content */}
         <div className="flex-1 overflow-auto">
           {isLoading ? (
-            <div className="flex items-center justify-center h-40">
-              <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-            </div>
+            <LoadingState />
           ) : error ? (
             <div className="p-5">
-              <div className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3">
+              <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-4 py-3">
                 <p className="text-sm font-semibold text-destructive">Failed to load computer details</p>
                 <p className="text-xs text-muted-foreground mt-1">
                   {formatErrorMessage(error, "Unknown error")}
@@ -555,9 +538,9 @@ function ComputerDetailSheet({ name, onClose }: { name: string; onClose: () => v
               {comp?.ServicePrincipalNames && comp.ServicePrincipalNames.length > 0 && (
                 <DetailSection title={`SPNs (${comp.ServicePrincipalNames.length})`}>
                   {(Array.isArray(comp.ServicePrincipalNames) ? comp.ServicePrincipalNames : [comp.ServicePrincipalNames]).map((spn: string, idx: number) => (
-                    <div key={idx} className="flex items-center gap-2 py-1 px-2 rounded-md hover:bg-secondary/30">
+                    <div key={idx} className="flex items-center gap-2 py-1 px-2 rounded-md hover:bg-secondary/60">
                       <HardDrive className="w-3 h-3 text-muted-foreground/30 shrink-0" />
-                      <span className="text-[11px] font-mono text-muted-foreground truncate">{spn}</span>
+                      <span className="text-2xs font-mono text-muted-foreground truncate">{spn}</span>
                     </div>
                   ))}
                 </DetailSection>
@@ -566,7 +549,7 @@ function ComputerDetailSheet({ name, onClose }: { name: string; onClose: () => v
           ) : tab === "groups" ? (
             <div className="p-5 space-y-1">
               {groupsQuery.isLoading && (
-                <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border/70 bg-secondary/20 text-[11px] text-muted-foreground">
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border/70 bg-secondary/20 text-2xs text-muted-foreground">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   Loading group details...
                 </div>
@@ -583,8 +566,8 @@ function ComputerDetailSheet({ name, onClose }: { name: string; onClose: () => v
                       <Shield className="w-3.5 h-3.5 text-primary" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-medium truncate">{group.Name}</p>
-                      <p className="text-[11px] text-muted-foreground font-mono truncate">
+                      <p className="text-sm font-medium truncate">{group.Name}</p>
+                      <p className="text-2xs text-muted-foreground font-mono truncate">
                         {[group.GroupCategory, group.GroupScope].filter(Boolean).join(" · ") || group.DistinguishedName || "Group membership"}
                       </p>
                     </div>
@@ -735,7 +718,7 @@ function formatAttributeLabel(key: string) {
 function DetailSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div>
-      <h3 className="text-[10px] font-bold uppercase tracking-[0.09em] text-muted-foreground/50 mb-2 flex items-center gap-2">
+      <h3 className="text-2xs font-mono font-medium uppercase tracking-[0.08em] text-muted-foreground mb-2 flex items-center gap-2">
         {title}
         <span className="flex-1 h-px bg-border" />
       </h3>
@@ -749,14 +732,14 @@ function DetailRow({ icon: Icon, label, value, mono = false }: {
 }) {
   if (!value) return null;
   return (
-    <div className="grid grid-cols-[14px_96px_minmax(0,1fr)] items-center gap-2 py-1.5 px-2 rounded-md hover:bg-secondary/30 transition-colors">
+    <div className="grid grid-cols-[14px_96px_minmax(0,1fr)] items-center gap-2 py-1.5 px-2 rounded-md hover:bg-secondary/60 transition-colors">
       {Icon ? (
         <Icon className="w-3.5 h-3.5 text-muted-foreground/40 shrink-0" />
       ) : (
         <span className="w-3.5 h-3.5 shrink-0" />
       )}
-      <span className="text-[11px] text-muted-foreground truncate">{label}</span>
-      <span className={cn("text-[13px] truncate", mono && "font-mono text-[12px]")}>{value}</span>
+      <span className="text-2xs text-muted-foreground truncate">{label}</span>
+      <span className={cn("text-sm truncate", mono && "font-mono text-xs")}>{value}</span>
     </div>
   );
 }
@@ -765,10 +748,10 @@ function CopyField({ label, value }: { label: string; value?: string }) {
   const [copied, setCopied] = useState(false);
   if (!value) return null;
   return (
-    <div className="grid grid-cols-[14px_96px_minmax(0,1fr)_auto] items-center gap-2 py-1.5 px-2 rounded-md hover:bg-secondary/30 transition-colors group">
+    <div className="grid grid-cols-[14px_96px_minmax(0,1fr)_auto] items-center gap-2 py-1.5 px-2 rounded-md hover:bg-secondary/60 transition-colors group">
       <span className="w-3.5 h-3.5 shrink-0" />
-      <span className="text-[11px] text-muted-foreground truncate">{label}</span>
-      <span className="text-[11px] font-mono truncate text-muted-foreground">{value}</span>
+      <span className="text-2xs text-muted-foreground truncate">{label}</span>
+      <span className="text-2xs font-mono truncate text-muted-foreground">{value}</span>
       <CopyButton value={value} copied={copied} setCopied={setCopied} className="opacity-0 group-hover:opacity-100" />
     </div>
   );
@@ -782,8 +765,8 @@ function ComputerAttributeViewer({ attributes }: { attributes: ComputerAttribute
     <div className="p-5 space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-[12px] font-semibold">Read-only attribute viewer</p>
-          <p className="text-[11px] text-muted-foreground">Only populated fields are shown. Each value can be copied directly.</p>
+          <p className="text-xs font-semibold">Read-only attribute viewer</p>
+          <p className="text-2xs text-muted-foreground">Only populated fields are shown. Each value can be copied directly.</p>
         </div>
         {attributes.length > 0 && (
           <CopyButton value={copyAllValue} copied={copiedAll} setCopied={setCopiedAll} label="Copy all" />
@@ -810,8 +793,8 @@ function ComputerAttributeRow({ attribute }: { attribute: ComputerAttribute }) {
     <div className="rounded-lg border border-border/70 bg-secondary/20 p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold text-muted-foreground">{attribute.label}</p>
-          <pre className="mt-1 whitespace-pre-wrap break-all text-[12px] leading-5 text-foreground font-mono bg-card rounded-md border border-border/60 px-3 py-2 overflow-x-auto">
+          <p className="text-2xs font-semibold text-muted-foreground">{attribute.label}</p>
+          <pre className="mt-1 whitespace-pre-wrap break-all text-xs leading-5 text-foreground font-mono bg-card rounded-md border border-border/60 px-3 py-2 overflow-x-auto">
             {attribute.value}
           </pre>
         </div>
@@ -847,7 +830,7 @@ function CopyButton({
       )}
     >
       {copied ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
-      {label && <span className="text-[11px] font-medium">{copied ? "Copied" : label}</span>}
+      {label && <span className="text-2xs font-medium">{copied ? "Copied" : label}</span>}
     </button>
   );
 }

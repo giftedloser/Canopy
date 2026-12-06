@@ -10,10 +10,9 @@ import {
   User,
   HardDrive,
   ShieldCheck,
-  Loader2,
-  WifiOff,
   AlertTriangle,
 } from "lucide-react";
+import { EmptyState, LoadingState, NotConnectedState } from "@/components/shared/states";
 
 export default function DirectoryPage() {
   const isConnected = useCredentialStore((s) => s.isConnected);
@@ -26,39 +25,27 @@ export default function DirectoryPage() {
 
   if (!isConnected) {
     return (
-      <div className="flex flex-col items-center justify-center h-full gap-5">
-        <div className="flex items-center justify-center w-16 h-16 rounded-2xl bg-secondary border border-border">
-          <WifiOff className="w-7 h-7 text-muted-foreground/40" />
-        </div>
-        <div className="text-center space-y-1">
-          <p className="text-base font-semibold text-foreground">Not Connected</p>
-          <p className="text-sm text-muted-foreground">
-            Connect to Active Directory to browse the directory
-          </p>
-        </div>
-      </div>
+      <NotConnectedState message="Connect to Active Directory to browse the directory." />
     );
   }
 
   return (
-    <div className="flex h-full animate-[fade-in_0.35s_ease-out]">
+    <div className="flex h-full">
       {/* Left: OU tree */}
       <div className="w-[280px] shrink-0 border-r border-border flex flex-col overflow-hidden">
         <div className="px-4 py-3 border-b border-border shrink-0">
-          <h2 className="text-[13px] font-semibold">Organizational Units</h2>
+          <h2 className="text-sm font-semibold">Organizational Units</h2>
         </div>
         <div className="flex-1 overflow-auto px-2 py-2">
           {treeLoading ? (
-            <div className="flex items-center justify-center py-8">
-              <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-            </div>
+            <LoadingState />
           ) : treeError ? (
             <div className="flex items-center gap-2 p-3 text-sm text-destructive">
               <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span className="text-[12px]">Failed to load OU tree</span>
+              <span className="text-xs">Failed to load OU tree</span>
             </div>
           ) : tree.length === 0 ? (
-            <p className="text-[12px] text-muted-foreground p-3">No organizational units found</p>
+            <p className="text-xs text-muted-foreground p-3">No organizational units found</p>
           ) : (
             tree.map((node) => (
               <OuTreeItem
@@ -76,11 +63,11 @@ export default function DirectoryPage() {
       {/* Right: contents */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         <div className="px-4 py-3 border-b border-border shrink-0">
-          <h2 className="text-[13px] font-semibold">
+          <h2 className="text-sm font-semibold">
             {selectedOu ? selectedOuName : "Select an OU"}
           </h2>
           {selectedOu && (
-            <p className="text-[10px] text-muted-foreground font-mono mt-0.5 truncate">
+            <p className="text-2xs text-muted-foreground font-mono mt-0.5 truncate">
               {selectedOu}
             </p>
           )}
@@ -93,14 +80,9 @@ export default function DirectoryPage() {
               <p className="text-sm">Select an OU from the tree to view its contents</p>
             </div>
           ) : contentsLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-            </div>
+            <LoadingState />
           ) : !contents || contents.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full gap-3 text-muted-foreground">
-              <FolderOpen className="w-8 h-8 opacity-20" />
-              <p className="text-sm">This OU is empty</p>
-            </div>
+            <EmptyState icon={FolderOpen} title="This OU is empty" className="h-full" />
           ) : (
             <table className="data-table data-table-slim">
               <colgroup>
@@ -110,7 +92,7 @@ export default function DirectoryPage() {
                 <col style={{ width: "20%" }} />
               </colgroup>
               <thead>
-                <tr className="border-b border-border text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <tr className="border-b border-border text-2xs font-mono font-medium uppercase tracking-[0.08em] text-muted-foreground">
                   <th className="text-left px-4 py-2">Type</th>
                   <th className="text-left px-4 py-2">Name</th>
                   <th className="text-left px-4 py-2">SAM Account</th>
@@ -126,12 +108,12 @@ export default function DirectoryPage() {
                     <td className="px-4">
                       <TypeBadge type={item.type} />
                     </td>
-                    <td className="px-4 text-[12px] font-medium truncate">{item.name}</td>
-                    <td className="px-4 text-[12px] font-mono text-muted-foreground whitespace-nowrap truncate">{item.sam}</td>
+                    <td className="px-4 text-xs font-medium truncate">{item.name}</td>
+                    <td className="px-4 text-xs font-mono text-muted-foreground whitespace-nowrap truncate">{item.sam}</td>
                     <td className="px-4">
                       <span
                         className={cn(
-                          "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold",
+                          "inline-flex items-center px-2 py-0.5 rounded-full text-2xs font-semibold",
                           item.enabled
                             ? "bg-success/10 text-success"
                             : "bg-muted text-muted-foreground"
@@ -175,7 +157,7 @@ function OuTreeItem({
           if (hasChildren) setExpanded(!expanded);
         }}
         className={cn(
-          "flex items-center gap-1.5 w-full h-7 rounded-md px-2 text-[12px] transition-colors",
+          "flex items-center gap-1.5 w-full h-7 rounded-md px-2 text-xs transition-colors",
           isSelected
             ? "bg-primary/10 text-primary font-semibold"
             : "text-foreground hover:bg-secondary/60"
@@ -220,14 +202,14 @@ function OuTreeItem({
 /* ─── Type badge ──────────────────────────────────────────────── */
 function TypeBadge({ type }: { type: string }) {
   const config = {
-    user: { icon: User, label: "User", cls: "bg-primary/10 text-primary" },
-    computer: { icon: HardDrive, label: "Computer", cls: "bg-warning/10 text-warning" },
-    group: { icon: ShieldCheck, label: "Group", cls: "bg-blue-500/10 text-blue-500" },
+    user: { icon: User, label: "User", cls: "bg-secondary text-muted-foreground" },
+    computer: { icon: HardDrive, label: "Computer", cls: "bg-secondary text-muted-foreground" },
+    group: { icon: ShieldCheck, label: "Group", cls: "bg-secondary text-muted-foreground" },
   }[type] ?? { icon: FolderOpen, label: type, cls: "bg-muted text-muted-foreground" };
 
   const Icon = config.icon;
   return (
-    <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold", config.cls)}>
+    <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold", config.cls)}>
       <Icon className="w-3 h-3" />
       {config.label}
     </span>

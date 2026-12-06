@@ -76,7 +76,7 @@ export function AppContextMenu({
         ref={menuRef}
         role="menu"
         className={cn(
-          "fixed z-50 min-w-[180px] rounded-xl border border-border/80 bg-popover p-1.5 shadow-2xl ring-1 ring-black/5 animate-[scale-in_0.12s_ease-out]",
+          "fixed z-50 min-w-[180px] rounded-lg border border-border bg-popover p-1 shadow-lg animate-scale-in",
           className
         )}
         style={{
@@ -110,7 +110,7 @@ export function ContextMenuItem({
       role="menuitem"
       onClick={onClick}
       className={cn(
-        "interactive-control flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium transition-colors active:scale-[0.99]",
+        "interactive-control flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors",
         destructive
           ? "text-destructive hover:bg-destructive/10"
           : "text-foreground hover:bg-secondary"

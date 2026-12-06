@@ -8,9 +8,9 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
-  Network,
   X,
 } from "lucide-react";
+import canopyMark from "@/assets/canopy-mark.png";
 
 interface CredentialDialogProps {
   open: boolean;
@@ -55,30 +55,29 @@ export function CredentialDialog({ open, onOpenChange }: CredentialDialogProps) 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-[fade-in_0.15s_ease-out]"
+        className="absolute inset-0 bg-black/50 sheet-overlay"
         onClick={() => onOpenChange(false)}
       />
 
-      <div className="relative w-full max-w-[400px] mx-4 animate-[scale-in_0.2s_ease-out]">
-        <div className="bg-card border border-border rounded-xl shadow-2xl overflow-hidden">
-          <div className="relative px-6 pt-8 pb-6 text-center">
-            <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-primary/[0.06] to-transparent pointer-events-none" />
+      <div className="relative w-full max-w-[400px] mx-4 animate-scale-in">
+        <div className="bg-card border border-border rounded-lg shadow-lg overflow-hidden">
+          <div className="relative px-6 pt-8 pb-5 text-center">
 
             <button
+              type="button"
               onClick={() => onOpenChange(false)}
+              aria-label="Close"
               className="absolute right-3 top-3 p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
 
             <div className="relative">
-              <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-primary/15 mb-4">
-                <Network className="w-6 h-6 text-primary" />
-              </div>
-              <h2 className="text-[17px] font-bold tracking-tight">
+              <img src={canopyMark} alt="" width={40} height={37} draggable={false} className="canopy-mark mx-auto mb-4 h-[37px] w-auto" />
+              <h2 className="text-lg font-semibold tracking-tight">
                 Connect to Active Directory
               </h2>
-              <p className="text-[13px] text-muted-foreground mt-1">
+              <p className="text-sm text-muted-foreground mt-1">
                 Uses the currently logged-in domain account.
               </p>
             </div>
@@ -98,27 +97,28 @@ export function CredentialDialog({ open, onOpenChange }: CredentialDialogProps) 
             />
 
             {error && (
-              <div className="flex items-start gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
+              <div role="alert" className="flex items-start gap-2 px-3 py-2.5 rounded-md bg-destructive/[0.06] border border-destructive/30">
                 <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
-                <p className="text-xs text-destructive leading-relaxed">{error}</p>
+                <p className="text-xs text-foreground">{error}</p>
               </div>
             )}
 
             <button
+              type="button"
               onClick={handleConnect}
               disabled={testing || success}
               className={cn(
-                "w-full h-10 rounded-lg font-semibold text-[13px] transition-all duration-200 mt-2",
+                "w-full h-9 rounded-md font-medium text-sm transition-colors mt-2",
                 success
                   ? "bg-success text-success-foreground"
-                  : "bg-primary text-primary-foreground hover:bg-primary/90 active:scale-[0.98]",
+                  : "bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80",
                 (testing || success) && "pointer-events-none"
               )}
             >
               {testing ? (
                 <span className="flex items-center justify-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Testing connection...
+                  Testing connection
                 </span>
               ) : success ? (
                 <span className="flex items-center justify-center gap-2">
@@ -161,11 +161,11 @@ function InputField({
 }) {
   return (
     <div className="space-y-1.5">
-      <label className="text-[10px] font-bold uppercase tracking-[0.07em] text-muted-foreground/60">
+      <label htmlFor={name} className="label block">
         {label}
       </label>
       <div className="relative">
-        <Icon className="input-leading-icon absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground/55" />
+        <Icon aria-hidden className="input-leading-icon absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
         <input
           type={type}
           placeholder={placeholder}
@@ -173,6 +173,7 @@ function InputField({
           onChange={(e) => onChange(e.target.value)}
           autoComplete={autoComplete}
           name={name}
+          id={name}
           onKeyDown={onKeyDown}
           spellCheck={false}
           autoCorrect="off"

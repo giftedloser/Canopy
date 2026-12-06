@@ -12,6 +12,8 @@ import "./index.css";
 const savedTheme = localStorage.getItem("theme") ?? "dark";
 document.documentElement.classList.remove("dark", "midnight", "forest");
 if (savedTheme !== "light") document.documentElement.classList.add(savedTheme);
+// index.html paints the dark background before this script runs; the theme tokens take over now.
+document.documentElement.style.removeProperty("background-color");
 
 setupQueryPersistence(queryClient, () => {
   const connectionInfo = useCredentialStore.getState().connectionInfo;

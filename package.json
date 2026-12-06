@@ -2,7 +2,7 @@
   "name": "canopy",
   "description": "Windows-native Active Directory management desktop app built with Tauri, React, and Rust.",
   "private": true,
-  "version": "1.0.4",
+  "version": "1.1.0",
   "license": "MIT",
   "author": "LoserLabs LLC",
   "homepage": "https://github.com/giftedloser/Canopy",
@@ -38,9 +38,8 @@
     "licenses:generate": "node scripts/generate-licenses.mjs"
   },
   "dependencies": {
-    "@fontsource/comforter": "5.3.0",
-    "@fontsource/jetbrains-mono": "5.3.0",
-    "@fontsource/plus-jakarta-sans": "5.3.0",
+    "@fontsource/geist": "5.3.1",
+    "@fontsource/geist-mono": "5.3.1",
     "@hookform/resolvers": "^4",
     "@radix-ui/react-alert-dialog": "^1",
     "@radix-ui/react-avatar": "^1",

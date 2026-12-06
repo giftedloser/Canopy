@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.1.0] - 2026-12-06
+
+A visual pass so Canopy matches its loserlabs.dev art and the new logo. Features and behavior are unchanged.
+
+### Changed
+- New app icon: the dithered Canopy tree from loserlabs.dev on the site's dark green plate. `src-tauri/icons/source.png` is the 1024px master; every Tauri icon and the favicons are generated from it
+- The sidebar wordmark is the tree mark plus "Canopy" in Geist SemiBold with tight tracking. The collapsed sidebar shows the mark instead of "C"
+- Fonts are now Geist and Geist Mono, bundled locally through Fontsource (`@fontsource/geist`, `@fontsource/geist-mono`). Plus Jakarta Sans, JetBrains Mono and Comforter are removed. The Geist SIL Open Font License texts ship in `licenses/fonts`
+- Rebuilt the color tokens from the site palette. Dark: background #0A0D0C, text #ECEFED, accent #2FB87A. Light: the site's Canopy paper #E9EEE6 and ink #0F1A14, with the accent darkened to #1B6E48 so accent text stays WCAG AA. Midnight and Forest move to the same green family
+- The sidebar dot grid is replaced by a 1-bit ordered-dither texture in the style of the site art
+- The window opens on the dark background, so there is no white flash at launch
+- One type scale (11, 12, 13, 14, 16, 22 and 28 px), one 1px border weight, 6px corners on controls and 8px on cards, dialogs and sheets
+- Section labels use the site's Geist Mono uppercase style
+- Every page shares the same empty, loading, error and not-connected states
+- Keyboard focus shows a 2px accent ring on every control. Hover, active and disabled states are consistent, and disabled controls show a not-allowed cursor
+- Text meets WCAG AA contrast in all four themes
+
+### Removed
+- Decoration that carried no meaning: the rainbow icon colors on stat cards, reports, groups and search results, gradient chart bars, glow shadows and filters, the striped alert background, card lift on hover, row and card entrance animations, and the pulsing connection dot
+- The macOS ⌘ hint on the search button. It now shows Ctrl K
+
 ## [1.0.4] - 2026-11-30
 
 ### Security
