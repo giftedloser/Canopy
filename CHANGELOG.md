@@ -23,6 +23,15 @@ A visual pass so Canopy matches its loserlabs.dev art and the new logo. Features
 - Decoration that carried no meaning: the rainbow icon colors on stat cards, reports, groups and search results, gradient chart bars, glow shadows and filters, the striped alert background, card lift on hover, row and card entrance animations, and the pulsing connection dot
 - The macOS ⌘ hint on the search button. It now shows Ctrl K
 
+### Fixed
+- The Directory page no longer crashes when it's the first page loaded
+
+### Dependencies
+- react 19.3.1
+- react-dom 19.3.1
+- @types/react 19.3.3
+- tailwind-merge 3.7.3
+
 ## [1.0.4] - 2026-11-30
 
 ### Security
