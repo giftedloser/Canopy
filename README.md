@@ -46,10 +46,10 @@ Screenshots use the built-in demo directory, a fictional company. Run `npm run d
 
 ## Install
 
-Download Canopy 1.0.4:
+Download Canopy 1.1.0:
 
-- [MSI installer](https://github.com/giftedloser/Canopy/releases/download/v1.0.4/Canopy_1.0.4_x64_en-US.msi)
-- [Setup executable](https://github.com/giftedloser/Canopy/releases/download/v1.0.4/Canopy_1.0.4_x64-setup.exe)
+- [MSI installer](https://github.com/giftedloser/Canopy/releases/download/v1.1.0/Canopy_1.1.0_x64_en-US.msi)
+- [Setup executable](https://github.com/giftedloser/Canopy/releases/download/v1.1.0/Canopy_1.1.0_x64-setup.exe)
 - [All releases](https://github.com/giftedloser/Canopy/releases)
 
 | Needs | |
