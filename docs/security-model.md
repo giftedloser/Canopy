@@ -14,7 +14,7 @@ Read operations use the current Windows session and the selected domain controll
 Properties of the read path:
 
 - No credential prompt for normal lookup workflows
-- Bounded local caching for performance with connection-scoped persistence
+- Bounded in-memory caching for performance, scoped to the connection and dropped when the app closes
 - Read-only PowerShell session reuse for faster repeated queries
 - Automatic fallback to isolated one-shot PowerShell execution if the shared session misbehaves
 

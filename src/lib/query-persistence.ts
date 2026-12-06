@@ -51,10 +51,19 @@ interface PersistedQueryEnvelope {
   entries: PersistedQueryEntry[];
 }
 
+let clearedDiskCache = false;
+
+// Directory data lives in session storage, which WebView2 keeps in memory and drops when Canopy
+// closes, so it is never written to disk. Caches that 1.0.3 and earlier wrote to local storage are
+// removed the first time this runs.
 function getStorage(): Storage | null {
   if (typeof window === "undefined") return null;
   try {
-    return window.localStorage;
+    if (!clearedDiskCache) {
+      window.localStorage.removeItem(STORAGE_KEY);
+      clearedDiskCache = true;
+    }
+    return window.sessionStorage;
   } catch {
     return null;
   }

@@ -1,11 +1,11 @@
-Status: Active
+Status: Stable
 
 <div align="center">
-<img width="310" height="310" alt="Square310x310Logo" src="https://github.com/user-attachments/assets/53865f7c-a7d4-4f69-a950-cd6f0d217755" />
+<img width="310" height="310" alt="Canopy" src="src-tauri/icons/Square310x310Logo.png" />
 
 # Canopy
 
-Modern Active Directory administration without MMC sprawl.
+Active Directory administration for IT help desks: users, devices, groups and reports in one clean, modern app, scoped to just the OUs you work in.
 
 Users &nbsp;|&nbsp; Computers &nbsp;|&nbsp; Groups &nbsp;|&nbsp; OU Scoping
 
@@ -25,7 +25,7 @@ Users &nbsp;|&nbsp; Computers &nbsp;|&nbsp; Groups &nbsp;|&nbsp; OU Scoping
 
 ## What is Canopy?
 
-Canopy is a Windows-native desktop app for everyday Active Directory administration. It gives you one fast interface for browsing users, computers, groups, directory structure, and on-demand security or hygiene reports without bouncing between legacy consoles all day.
+Canopy is a Windows-native desktop app for everyday Active Directory administration. It gives you one fast interface for browsing users, computers, groups, directory structure, and on-demand security or hygiene reports without switching between separate consoles all day.
 
 Built with Tauri 2, React 19, TypeScript, and Rust. Windows only. Powered by integrated Windows authentication for reads and explicit elevation for writes.
 
@@ -56,9 +56,9 @@ Built with Tauri 2, React 19, TypeScript, and Rust. Windows only. Powered by int
 
 ### Feel Native
 
-- Desktop app, not a browser wrapper pretending to be an admin console
+- A native desktop app built for daily admin work
 - Lazy-loaded routes and chart views for better perceived performance
-- Connection-scoped local caching with bounded TTLs for fast repeat use without staying stale all day
+- Connection-scoped in-memory caching with bounded TTLs for fast repeat use without staying stale all day
 - Keyboard-friendly navigation patterns throughout the UI
 
 ## Screenshots

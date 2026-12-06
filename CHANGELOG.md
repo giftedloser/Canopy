@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - The elevated admin password no longer appears in script text, temp files or PowerShell logs. PowerShell reads it from standard input and builds the credential itself, so script block and module logging cannot record it (C1)
 - Every PowerShell script is now fixed text, and every value reaches it as JSON data. Curly quotes, parentheses, semicolons and backticks in names, OU paths and directory data can no longer change what a script does (C2)
 - Added a content security policy and removed the unused shell `open` and `execute` permissions (C3)
+- Cached directory data stays in memory and is dropped when Canopy closes. Earlier versions kept it in WebView2 local storage on disk for up to six hours; 1.0.4 deletes that cache the first time it runs
 - Updated dependencies with security fixes, including react-router, vite, postcss, quick-xml, cookie, url, anyhow and tokio
 
 ### Added
@@ -22,7 +23,7 @@ All notable changes to this project will be documented in this file.
 - Temp scripts use the `canopy_` prefix instead of `fuzzydir_`
 
 ### Changed
-- Set LoserLabs LLC as the package author, installer publisher and copyright holder
+- Set Marshall Jarvis (giftedloser) as the package author, installer publisher and copyright holder
 - Plus Jakarta Sans, JetBrains Mono and Comforter now ship inside the app instead of loading from cdn.jsdelivr.net and fonts.gstatic.com, so the content security policy can block remote fonts. Their SIL Open Font License texts ship in `licenses/fonts`
 
 ## [1.0.3] - 2026-04-15
