@@ -52,6 +52,12 @@ export function buildOuTree(flatOus: FlatOu[]): OuTreeNode[] {
   return roots;
 }
 
+/** The picked folders that are not in the tree: renamed or deleted in AD since. */
+export function missingFolders(picked: Iterable<string>, folders: FlatOu[]): string[] {
+  const known = new Set(folders.map((ou) => ou.dn.toLowerCase()));
+  return [...picked].filter((dn) => !known.has(dn.toLowerCase()));
+}
+
 /** Every folder in the tree whose name or path matches, with the folders above it. */
 export function filterTree(nodes: OuTreeNode[], term: string): OuTreeNode[] {
   const wanted = term.trim().toLowerCase();

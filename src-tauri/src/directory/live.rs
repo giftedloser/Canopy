@@ -305,22 +305,40 @@ fn explain_differences(old: &[Value], new: &[Value]) {
     }
 }
 
-/// A folder that is not there must go to PowerShell, never look empty.
+/// A folder that is gone must be an error, never an empty list.
 #[test]
 #[ignore = "needs a real domain"]
-fn live_missing_folder_is_not_empty() {
+fn live_missing_folder_is_an_error() {
     let copy = start();
-    let scope = |dn: &str| Folders::from(&json!({ "ouScopes": [dn] }));
-    let gone = scope(&format!("OU=canopy-not-there,{}", copy.base));
-    assert!(!copy.knows(&gone));
-    assert!(copy.knows(&scope(super::model::folder(&copy.people[0].dn))));
+    let ask = |more: Value| {
+        let mut params = json!({ "server": copy.server });
+        for (key, value) in more.as_object().into_iter().flatten() {
+            params[key.as_str()] = value.clone();
+        }
+        timed("one question", || {
+            tauri::async_runtime::block_on(super::answer_or(
+                params,
+                |_| Some(json!("memory")),
+                || Ok("script".to_string()),
+            ))
+        })
+    };
+    let gone = format!("OU=canopy-not-there,{}", copy.base);
+    let there = super::model::folder(&copy.people[0].dn).to_string();
+    let error = ask(json!({ "ouScopes": [there, gone] })).expect_err("is gone");
+    assert!(error.contains("Remove it in Settings"));
+    assert_eq!(ask(json!({ "ouScopes": [there] })).unwrap(), "\"memory\"");
+    assert_eq!(ask(json!({ "ouDn": there })).unwrap(), "\"memory\"");
+    assert_eq!(ask(json!({ "ouDn": gone })).unwrap(), "script");
+
+    let scope = Folders::from(&json!({ "ouScopes": [gone] }));
     for id in [
         "privileged_accounts",
         "service_accounts",
         "group_nesting_depth",
     ] {
         assert!(
-            super::reports::run(&copy, id, &gone, now()).is_none(),
+            super::reports::run(&copy, id, &scope, now()).is_none(),
             "{id}"
         );
     }

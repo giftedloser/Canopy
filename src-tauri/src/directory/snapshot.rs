@@ -9,7 +9,6 @@ use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use super::answers::Folders;
 use super::ldap::{escape, Ldap, Row, Scope};
 use super::model::*;
 use super::text::fold;
@@ -42,11 +41,6 @@ impl Snapshot {
             && self.computers == other.computers
             && self.groups == other.groups
             && self.folders == other.folders
-    }
-
-    /// Whether every folder Settings limits Canopy to is still there.
-    pub fn knows(&self, folders: &Folders) -> bool {
-        folders.all_in(&self.folders)
     }
 }
 
@@ -495,23 +489,6 @@ mod tests {
             ..Person::default()
         }
         .indexed(None)
-    }
-
-    #[test]
-    fn a_folder_that_is_gone_is_not_answered_from_memory() {
-        let snapshot = Snapshot {
-            folders: HashSet::from([fold("OU=Sales,DC=lakeside,DC=example")]),
-            ..Snapshot::default()
-        };
-        let knows = |scopes: &[&str]| {
-            snapshot.knows(&Folders::from(&serde_json::json!({ "ouScopes": scopes })))
-        };
-        assert!(knows(&[]));
-        assert!(knows(&["ou=sales,dc=lakeside,dc=example"]));
-        assert!(!knows(&[
-            "OU=Sales,DC=lakeside,DC=example",
-            "OU=Old,DC=lakeside,DC=example"
-        ]));
     }
 
     #[test]

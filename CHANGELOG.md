@@ -6,7 +6,9 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - The reports on admins, service accounts, nested groups and disabled people in groups could leave out someone for a few minutes after a group or account was added, moved or renamed. They read groups and people from AD each time now
-- An OU in Settings that was renamed or deleted made lists and reports look empty. They show an error now
+- An OU in Settings that was renamed or deleted made lists and reports look empty. They say which one is gone now, and Settings has a button to remove it
+- When a page could not be refreshed, it kept the old rows without saying so
+- A folder made in the last few minutes could look empty when opened
 - Groups that are members of each other could change depth between runs of the nested groups report
 
 ## [1.3.1] - 2027-01-01

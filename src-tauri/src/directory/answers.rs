@@ -1,7 +1,7 @@
 //! Answers the lists, counts and plain reports from the copy in memory, in
 //! the same JSON the PowerShell scripts in `commands` produce.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
@@ -25,10 +25,6 @@ impl Folders {
             folded: names.iter().map(|name| fold(name)).collect(),
             names,
         }
-    }
-
-    pub fn all_in(&self, known: &HashSet<String>) -> bool {
-        self.folded.iter().all(|folder| known.contains(folder))
     }
 
     pub fn hold(&self, dn_folded: &str) -> bool {

@@ -3,7 +3,7 @@ import { LockKeyholeOpen, UserPlus } from "lucide-react";
 import { DataTable, Pager, type Column } from "@/components/shared/data-table";
 import { ExportButton } from "@/components/shared/export-button";
 import { PageHead, SplitPage } from "@/components/shared/page";
-import { EmptyState, ErrorState } from "@/components/shared/states";
+import { EmptyState, ErrorState, RefreshFailed } from "@/components/shared/states";
 import { UserInspector, userActions } from "@/components/users/user-detail-sheet";
 import { Button } from "@/components/ui/button";
 import { Choices, SearchField } from "@/components/ui/field";
@@ -103,6 +103,7 @@ export default function UsersPage() {
         <SearchField value={list.search} onChange={list.setSearch} label="Search users" placeholder="Name, username, email or employee number" className="min-w-60 max-w-md flex-1" />
         <Choices label="Show" value={status} options={FILTERS} onChange={(v) => list.setParam("status", v === "all" ? null : v)} />
       </div>
+      <RefreshFailed query={users} />
       {users.error && !users.data ? (
         <ErrorState title="Could not load the users" error={users.error} onRetry={users.refetch} />
       ) : (

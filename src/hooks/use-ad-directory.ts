@@ -13,7 +13,6 @@ export function useOuTree() {
     queryKey: ["ou-tree"],
     queryFn: async () => parseAdJsonArray(await ad.getOuTree()) as FlatOu[],
     enabled: connected,
-    staleTime: QUERY_STALE_TIMES.directoryTree,
   });
   const tree = useMemo(() => buildOuTree(query.data ?? []), [query.data]);
   return { ...query, tree };

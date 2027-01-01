@@ -21,7 +21,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use self::answers::Folders;
 use self::ldap::{escape, Ldap, Scope};
 use self::model::{COMPUTER_FILTER, PEOPLE_FILTER};
 use self::snapshot::{Kind, Snapshot};
@@ -41,26 +40,66 @@ pub async fn off_thread<T: Send + 'static>(
         .map_err(|_| "The read stopped unexpectedly".to_string())?
 }
 
-/// Answers from memory, or runs `script` when that is not possible. A folder
-/// from Settings that the copy does not know goes to the script, which fails
-/// on a missing one. From memory it would only look empty.
+/// Answers from memory, or runs `script` when that is not possible.
 pub async fn answer_or(
     params: Value,
     answer: impl FnOnce(&Snapshot) -> Option<Value> + Send + 'static,
     script: impl FnOnce() -> Result<String, String> + Send + 'static,
 ) -> Result<String, String> {
-    off_thread(move || {
-        let server = params["server"].as_str().unwrap_or_default();
-        let value = snapshot::current(server)
-            .ok()
-            .filter(|copy| copy.knows(&Folders::from(&params)))
-            .and_then(|copy| answer(&copy));
-        match value {
+    off_thread(move || match copy_for(&params) {
+        Ok(Some(copy)) => match answer(&copy) {
             Some(value) => Ok(value.to_string()),
             None => script(),
-        }
+        },
+        Ok(None) => script(),
+        Err(gone) => Err(gone),
     })
     .await
+}
+
+/// The copy to answer from, or None when the script has to. A folder picked in
+/// Settings that is gone from AD is an error: from memory it would look empty.
+fn copy_for(params: &Value) -> Result<Option<Arc<Snapshot>>, String> {
+    let server = params["server"].as_str().unwrap_or_default();
+    let Ok(copy) = snapshot::current(server) else {
+        return Ok(None);
+    };
+    let Some(folder) = unknown_folder(&copy, params) else {
+        return Ok(Some(copy));
+    };
+    match exists(&copy, folder) {
+        Ok(false) if params["ouDn"].is_null() => Err(format!(
+            "{folder} is not in Active Directory anymore. Remove it in Settings, under Folders to show."
+        )),
+        // Made or renamed since the copy was read.
+        Ok(true) => Ok(snapshot::reread(server)
+            .ok()
+            .filter(|copy| unknown_folder(copy, params).is_none())),
+        _ => Ok(None),
+    }
+}
+
+/// A folder the question is about that the copy does not have.
+fn unknown_folder<'a>(copy: &Snapshot, params: &'a Value) -> Option<&'a str> {
+    params["ouScopes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain([&params["ouDn"]])
+        .filter_map(Value::as_str)
+        .find(|dn| !copy.folders.contains(&text::fold(dn)))
+}
+
+fn exists(copy: &Snapshot, dn: &str) -> Result<bool, String> {
+    let mut found = false;
+    Ldap::open(&copy.server)?.search(
+        &copy.base,
+        Scope::Subtree,
+        &format!("(distinguishedName={})", escape(dn)),
+        &["distinguishedName"],
+        |_| found = true,
+    )?;
+    Ok(found)
 }
 
 /// Signs in and describes the domain the way `test_connection` does, without
@@ -172,6 +211,30 @@ pub fn folders(server: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_the_copy_does_not_have_is_noticed() {
+        let (sales, old) = (
+            "OU=Sales,DC=lakeside,DC=example",
+            "OU=Old,DC=lakeside,DC=example",
+        );
+        let copy = Snapshot {
+            folders: [text::fold(sales)].into(),
+            ..Snapshot::default()
+        };
+        let unknown = |params: Value| unknown_folder(&copy, &params).map(str::to_string);
+        assert_eq!(unknown(json!({})), None);
+        assert_eq!(unknown(json!({ "ouScopes": [] })), None);
+        assert_eq!(
+            unknown(json!({ "ouScopes": ["ou=sales,dc=lakeside,dc=example"] })),
+            None
+        );
+        assert_eq!(
+            unknown(json!({ "ouScopes": [sales, old] })).as_deref(),
+            Some(old)
+        );
+        assert_eq!(unknown(json!({ "ouDn": old })).as_deref(), Some(old));
+    }
 
     #[test]
     fn a_domain_reads_as_its_dns_name() {

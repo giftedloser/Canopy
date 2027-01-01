@@ -47,6 +47,12 @@ export function ErrorState({
   );
 }
 
+/** Says that what is on screen is old, when reading it again failed. */
+export function RefreshFailed({ query, className }: { query: { isRefetchError: boolean; error: unknown; refetch: () => unknown }; className?: string }) {
+  if (!query.isRefetchError) return null;
+  return <ErrorState className={cn("mb-4 shrink-0", className)} title="Could not refresh, so this may be out of date" error={query.error} onRetry={() => void query.refetch()} />;
+}
+
 export function NotConnected() {
   const { connecting, open } = useConnectionStore();
   return (
