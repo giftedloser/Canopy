@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [1.3.2] - 2027-01-01
 
 ### Fixed
 - The reports on admins, service accounts, nested groups and disabled people in groups could leave out someone for a few minutes after a group or account was added, moved or renamed. They read groups and people from AD each time now
