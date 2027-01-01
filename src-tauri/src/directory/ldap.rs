@@ -320,6 +320,11 @@ impl Row<'_> {
         ))
     }
 
+    /// Security IDs as text, `S-1-5-21-...`.
+    pub fn sids(&self, attribute: &str) -> Vec<String> {
+        self.values(&wide(attribute), sid_text, false)
+    }
+
     /// The last part of a security ID, which tells groups of one domain apart.
     pub fn rid(&self, attribute: &str) -> Option<u32> {
         self.values(&wide(attribute), <[u8]>::to_vec, true)
@@ -372,6 +377,20 @@ impl Row<'_> {
     }
 }
 
+fn sid_text(sid: &[u8]) -> String {
+    let (head, parts) = sid.split_at(sid.len().min(8));
+    let authority = head
+        .iter()
+        .skip(2)
+        .fold(0u64, |n, b| n << 8 | u64::from(*b));
+    let mut text = format!("S-{}-{authority}", head.first().unwrap_or(&0));
+    for part in parts.as_chunks::<4>().0 {
+        let part = u32::from_le_bytes(*part);
+        text.push_str(&format!("-{part}"));
+    }
+    text
+}
+
 pub struct Count {
     pub seen: usize,
     pub more: Option<usize>,
@@ -418,6 +437,12 @@ pub fn signed_in_as() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_security_id_reads_as_windows_writes_it() {
+        let admins = [1, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 32, 2, 0, 0];
+        assert_eq!(sid_text(&admins), "S-1-5-32-544");
+    }
 
     #[test]
     fn filter_values_cannot_change_the_filter() {

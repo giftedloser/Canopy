@@ -10,7 +10,7 @@ pub const PEOPLE_FILTER: &str = "(&(objectCategory=person)(objectClass=user))";
 pub const COMPUTER_FILTER: &str = "(objectCategory=computer)";
 pub const GROUP_FILTER: &str = "(objectCategory=group)";
 
-const DISABLED: i64 = 0x2;
+pub const DISABLED: i64 = 0x2;
 const NEVER_EXPIRES: i64 = 0x1_0000;
 const LOCKED_OUT: i64 = 0x10;
 

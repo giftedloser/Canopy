@@ -89,9 +89,8 @@ Fix:
 
 Expected behavior:
 
-- Lists, search, counts and the plain reports are answered from memory and should be instant
-- Reports that follow memberships or read more of each record, such as privileged accounts and delegation, still read AD and can take a minute or more on a big domain
-- If every list is slow, LDAP (port 389) to the domain controller is probably blocked, and Canopy is reading through PowerShell instead
+- Lists, search and counts are answered from memory and should be instant. Every report should take a few seconds at most
+- If lists or reports are slow, LDAP (port 389) to the domain controller is probably blocked, and Canopy is reading through PowerShell instead
 
 What to try:
 

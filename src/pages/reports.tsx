@@ -97,7 +97,7 @@ function Catalogue({ current, onOpen }: { current: string; onOpen: (id: string) 
     };
   }, [client]);
 
-  // One at a time. Most reports read AD through one session, so more would only queue.
+  // One at a time, to go easy on the domain controller.
   const runAll = async () => {
     for (let i = 0; i < REPORTS.length && live.current; i++) {
       setRunning(i + 1);

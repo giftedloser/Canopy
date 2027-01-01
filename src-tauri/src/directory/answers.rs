@@ -9,7 +9,7 @@ use super::model::*;
 use super::snapshot::Snapshot;
 use super::text::{fold, holds, sort_key};
 
-const DAY: i64 = 86_400_000;
+pub const DAY: i64 = 86_400_000;
 
 /// The folders Settings limits Canopy to. Empty means the whole domain.
 pub struct Folders(Vec<String>);
@@ -19,7 +19,7 @@ impl Folders {
         Self(texts(&params["ouScopes"]).map(fold).collect())
     }
 
-    fn hold(&self, dn_folded: &str) -> bool {
+    pub fn hold(&self, dn_folded: &str) -> bool {
         self.0.is_empty()
             || self.0.iter().any(|folder| {
                 dn_folded.strip_suffix(folder.as_str()).is_some_and(|rest| {
@@ -509,7 +509,7 @@ pub fn systems(snapshot: &Snapshot, folders: &Folders) -> Value {
         .collect()
 }
 
-/// The reports the copy can answer. The rest return None and go to AD.
+/// The reports the copy can answer. `reports` has the rest.
 pub fn report(snapshot: &Snapshot, id: &str, folders: &Folders, now: i64) -> Option<Value> {
     let people = |test: &dyn Fn(&Person) -> bool, more: &dyn Fn(&Person) -> Value| -> Value {
         let mut found = people_in(snapshot, folders);

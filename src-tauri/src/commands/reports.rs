@@ -1,10 +1,6 @@
 use serde_json::json;
 
-use crate::directory::{
-    answer_or,
-    answers::{self, Folders},
-    now,
-};
+use crate::directory::{answer_or, answers::Folders, now, reports};
 use crate::powershell::{executor, params::text, sanitizer};
 
 /// Shared by every report. Reads `$params.server` and `$params.ouScopes`.
@@ -100,13 +96,14 @@ function Get-PrivilegedMembershipMap {
     return $membership
 }
 
-function Get-ReportUsers {
+function Get-ReportUsers([string[]] $AdditionalProperties = @()) {
+    $props = @($userReportProperties) + @($AdditionalProperties)
     if ($ouScopes.Count -eq 0) {
-        return Get-ADUser -Filter * -Server $s -Properties $userReportProperties
+        return Get-ADUser -Filter * -Server $s -Properties $props
     }
     $results = @()
     foreach ($base in $ouScopes) {
-        $results += Get-ADUser -Filter * -Server $s -SearchBase $base -SearchScope Subtree -Properties $userReportProperties
+        $results += Get-ADUser -Filter * -Server $s -SearchBase $base -SearchScope Subtree -Properties $props
     }
     return @($results | Sort-Object DistinguishedName -Unique)
 }
@@ -494,15 +491,18 @@ foreach ($group in @(Get-ReportGroups -AdditionalProperties @('SIDHistory','Grou
 $results = @($results | Sort-Object AccountType, Name)
 Write-JsonArray @($results) 6"#;
 
-pub(crate) const DISABLED_ACCOUNTS_IN_GROUPS_REPORT: &str = r#"$results = foreach ($user in @(Get-ReportUsers) | Where-Object { -not $_.Enabled }) {
-    $groups = @()
-    try {
-        $groups = @(Get-ADPrincipalGroupMembership -Identity $user.DistinguishedName -Server $s -ErrorAction Stop |
-            Where-Object { $_.GroupCategory -eq 'Security' -and $_.Name -ne 'Domain Users' } |
-            Sort-Object Name)
-    } catch {
-        $groups = @()
+pub(crate) const DISABLED_ACCOUNTS_IN_GROUPS_REPORT: &str = r#"$securityGroups = @{}
+foreach ($group in @(Get-ADGroup -Filter * -Server $s)) {
+    if ([string]$group.GroupCategory -eq 'Security' -and $group.Name -ne 'Domain Users') {
+        $securityGroups[[string]$group.DistinguishedName] = [string]$group.Name
     }
+}
+
+$results = foreach ($user in @(Get-ReportUsers @('MemberOf','PrimaryGroup')) | Where-Object { -not $_.Enabled }) {
+    $groups = @(@($user.MemberOf) + @($user.PrimaryGroup) |
+        Where-Object { $_ -and $securityGroups.ContainsKey([string]$_) } |
+        ForEach-Object { $securityGroups[[string]$_] } |
+        Sort-Object)
 
     if ($groups.Count -eq 0) {
         continue
@@ -513,7 +513,7 @@ pub(crate) const DISABLED_ACCOUNTS_IN_GROUPS_REPORT: &str = r#"$results = foreac
         SamAccountName = $user.SamAccountName
         DisplayName = $user.DisplayName
         SecurityGroupCount = $groups.Count
-        SecurityGroups = Join-Values ($groups | Select-Object -ExpandProperty Name)
+        SecurityGroups = Join-Values $groups
         DistinguishedName = $user.DistinguishedName
     }
 }
@@ -886,7 +886,7 @@ pub async fn run_report(
     let folders = Folders::from(&params);
     answer_or(
         text(&params, "server"),
-        move |copy| answers::report(copy, &report_type, &folders, now()),
+        move |copy| reports::run(copy, &report_type, &folders, now()),
         move || executor::execute_ps_report(&script, &params),
     )
     .await

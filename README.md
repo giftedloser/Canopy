@@ -112,7 +112,7 @@ They land in `src-tauri/target/release/bundle/`.
 
 ## Under the hood
 
-Tauri 2 and Rust for the backend. It reads people, computers and groups over LDAP and keeps them in memory while it runs, so lists, search and counts are instant. Changes, single records and the deeper reports go through PowerShell. React 19 and TypeScript for the interface, with TanStack Query, Zustand and Radix UI.
+Tauri 2 and Rust for the backend. It reads people, computers and groups over LDAP and keeps them in memory while it runs, so lists, search and counts are instant. Reports read over LDAP too. Changes and single records go through PowerShell. React 19 and TypeScript for the interface, with TanStack Query, Zustand and Radix UI.
 
 ```text
 .

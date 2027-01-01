@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.3.1] - 2027-01-01
+
+Every report is fast now. The slowest ones took minutes on a big domain and finish in about a second.
+
+### Changed
+- The other twelve reports read over LDAP too, and ask only for the accounts that match. If LDAP is blocked, they run through PowerShell as before
+- Nested groups are listed by name
+
+### Fixed
+- The report on disabled people who are still in groups could come back empty
+- Password age is counted from the exact time, so a few ages change by one day
+
 ## [1.3.0] - 2027-01-01
 
 Canopy is much faster. It reads people, computers and groups over LDAP when it connects and keeps them in memory until it closes.
