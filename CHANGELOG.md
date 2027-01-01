@@ -17,7 +17,7 @@ A new look and rebuilt screens. Everything 1.1.0 could do is still here, and sav
 - Frontend tests and lint, both run in CI
 
 ### Changed
-- New app icon, with small sizes drawn separately
+- New app icon, with small sizes drawn separately. The setup exe uses it too
 - The themes are now Birch, Walnut, Ebony and Pine. New installs open in Ebony
 - Fonts are Familjen Grotesk and Atkinson Hyperlegible Mono
 - Pages moved from a sidebar to the top bar
