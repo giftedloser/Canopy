@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { Check, ChevronDown, Eye, EyeOff, Search, X } from "lucide-react";
 import { Tip } from "@/components/ui/tip";
+import { useTypingDelay } from "@/hooks/use-directory-pulse";
 import { cn } from "@/lib/utils";
 
 /** Stops browsers and password managers from filling in AD names. */
@@ -105,6 +106,7 @@ export function SearchField({
   const ref = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(value);
   const sent = useRef(value);
+  const delay = useTypingDelay(300);
 
   useEffect(() => {
     if (value !== sent.current) {
@@ -118,9 +120,9 @@ export function SearchField({
     const timer = setTimeout(() => {
       sent.current = text;
       onChange(text);
-    }, 300);
+    }, delay);
     return () => clearTimeout(timer);
-  }, [text, onChange]);
+  }, [text, onChange, delay]);
 
   useEffect(() => {
     const jump = (event: KeyboardEvent) => {

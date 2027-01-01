@@ -8,6 +8,7 @@ import { StatusMark, statusOf } from "@/components/ui/status";
 import { useActions } from "@/hooks/use-actions";
 import { useUserLookup } from "@/hooks/use-ad-users";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useTypingDelay } from "@/hooks/use-directory-pulse";
 import { formatErrorMessage } from "@/lib/feedback";
 import { searchTerm } from "@/lib/sign-in";
 import { userName, type AdUser } from "@/lib/types";
@@ -27,7 +28,7 @@ export function QuickDesk() {
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const typed = searchTerm(text);
-  const term = useDebouncedValue(typed, 220);
+  const term = useDebouncedValue(typed, useTypingDelay(220));
   const lookup = useUserLookup(term);
   const waiting = typed.length >= 2 && (term !== typed || lookup.isFetching) && !lookup.error;
   const people = typed.length >= 2 && term === typed && !lookup.isPlaceholderData ? lookup.data?.items.slice(0, SHOWN) : undefined;

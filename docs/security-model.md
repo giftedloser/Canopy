@@ -14,7 +14,10 @@ Read operations use the current Windows session and the selected domain controll
 Properties of the read path:
 
 - No credential prompt for normal lookup workflows
-- Bounded in-memory caching for performance, scoped to the connection and dropped when the app closes
+- Lists and counts come from a copy of the directory in memory, read over LDAP. It is dropped when the app closes and never written to disk
+- LDAP connections sign in as the current Windows user, and are signed and encrypted. Canopy only searches over LDAP
+- Values in an LDAP filter are escaped, so names from the directory can't change the query
+- PowerShell answers instead when LDAP does not
 - Read-only PowerShell session reuse for faster repeated queries
 - Automatic fallback to isolated one-shot PowerShell execution if the shared session misbehaves
 

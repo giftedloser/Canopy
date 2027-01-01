@@ -7,7 +7,7 @@ import { EmptyState, ErrorState } from "@/components/shared/states";
 import { SearchField } from "@/components/ui/field";
 import { StatusMark, statusOf, StatusText } from "@/components/ui/status";
 import { useActions } from "@/hooks/use-actions";
-import { useComputers } from "@/hooks/use-ad-computers";
+import { useComputerAddresses, useComputers } from "@/hooks/use-ad-computers";
 import { useListState } from "@/hooks/use-list-state";
 import { useScope } from "@/hooks/use-scope";
 import * as ad from "@/lib/tauri-ad";
@@ -30,7 +30,7 @@ const COLUMNS: Column<AdComputer>[] = [
   },
   { key: "Description", label: "Description", width: 22, sortable: true, hideBelow: 860, render: (c) => <span className="text-soft">{c.Description}</span> },
   { key: "OperatingSystem", label: "Runs", width: 24, min: 150, sortable: true, render: (c) => c.OperatingSystem },
-  { key: "IPv4Address", label: "IP address", width: 14, sortable: true, hideBelow: 720, render: (c) => <span className="font-mono text-sm">{c.IPv4Address}</span> },
+  { key: "IPv4Address", label: "IP address", width: 14, sortable: true, hideBelow: 720, render: (c) => (c.IPv4Address === undefined ? <span className="bone block h-3.5 w-24" /> : <span className="font-mono text-sm">{c.IPv4Address}</span>) },
   { key: "LastLogonDate", label: "Last sign-in", width: 13, min: 104, sortable: true, render: (c) => <span className="text-soft">{formatDate(c.LastLogonDate ?? null)}</span> },
   { key: "Enabled", label: "Status", width: 11, min: 100, sortable: true, hideBelow: 560, render: (c) => <StatusText plain status={statusOf(c)} /> },
 ];
@@ -41,6 +41,12 @@ export default function ComputersPage() {
   const actions = useActions();
   const search = list.search.trim();
   const computers = useComputers({ search, page: list.page, pageSize: list.pageSize, sortBy: list.sort.by, sortDir: list.sort.dir });
+  const addresses = useComputerAddresses(computers.data?.items);
+  const rows = computers.data?.items.map((c) => {
+    if (c.IPv4Address !== undefined) return c;
+    const name = String(c.DNSHostName ?? "");
+    return { ...c, IPv4Address: !name || addresses.error ? null : addresses.data && (addresses.data[name] ?? null) };
+  });
 
   const load = useCallback(async () => {
     const raw = await ad.getComputersPage({ search: search || undefined, ouScopes, sortBy: list.sort.by, sortDir: list.sort.dir, fetchAll: true });
@@ -61,7 +67,7 @@ export default function ComputersPage() {
           id="computers"
           label="Computers"
           columns={COLUMNS}
-          rows={computers.data?.items}
+          rows={rows}
           rowKey={(c) => c.Name}
           rowName={(c) => c.Name}
           sort={list.sort}

@@ -1,7 +1,14 @@
 use serde_json::{json, Value};
 
+use crate::directory::{
+    answer_or,
+    answers::{self, Ask},
+    dns, groups_of, off_thread,
+    snapshot::{changed, Kind},
+};
 use crate::powershell::{
     executor::{self, AdCredentials},
+    params::text,
     sanitizer,
     scripts::{DN_NAME_HELPER, SEARCH_FILTER_HELPER},
 };
@@ -154,7 +161,21 @@ pub async fn get_computers(
         fetch_all,
         lookup_mode,
     )?;
-    executor::execute_ps_script(&get_computers_script(), &params)
+    let ask = Ask::from(&params);
+    answer_or(
+        text(&params, "server"),
+        move |copy| {
+            Some(answers::computers(copy, &ask, |computers| {
+                let names: Vec<String> = computers
+                    .iter()
+                    .map(|c| c.dns_name.clone().unwrap_or_default())
+                    .collect();
+                dns::addresses(&names)
+            }))
+        },
+        move || executor::execute_ps_script(&get_computers_script(), &params),
+    )
+    .await
 }
 
 pub(crate) const GET_COMPUTER_DETAIL_SCRIPT: &str = r#"$computer = Get-ADComputer -Identity ([string]$params.name) -Server ([string]$params.server) -Properties DNSHostName,OperatingSystem,OperatingSystemVersion,OperatingSystemServicePack,LastLogonDate,Enabled,IPv4Address,DistinguishedName,WhenCreated,WhenChanged,Description,Location,ManagedBy,ServicePrincipalNames,MemberOf
@@ -229,7 +250,16 @@ pub(crate) fn get_computer_groups_script() -> String {
 #[tauri::command]
 pub async fn get_computer_groups(server: String, computer_name: String) -> Result<String, String> {
     let params = computer_params(&server, &computer_name)?;
-    executor::execute_ps_script(&get_computer_groups_script(), &params)
+    off_thread(move || {
+        groups_of(
+            &text(&params, "server"),
+            Kind::Computer,
+            &text(&params, "name"),
+        )
+        .map(|groups| groups.to_string())
+        .or_else(|_| executor::execute_ps_script(&get_computer_groups_script(), &params))
+    })
+    .await
 }
 
 pub(crate) const TOGGLE_COMPUTER_SCRIPT: &str = r#"$server = [string]$params.server
@@ -259,7 +289,13 @@ pub async fn toggle_computer(
     };
     let mut params = computer_params(&server, &computer_name)?;
     params["enable"] = json!(enable);
-    executor::execute_ad_script(&creds, TOGGLE_COMPUTER_SCRIPT, &params)
+    let done = executor::execute_ad_script(&creds, TOGGLE_COMPUTER_SCRIPT, &params)?;
+    changed(
+        &text(&params, "server"),
+        Kind::Computer,
+        &format!("{}$", text(&params, "name")),
+    );
+    Ok(done)
 }
 
 pub(crate) const MOVE_COMPUTER_SCRIPT: &str = r#"$server = [string]$params.server
@@ -292,5 +328,11 @@ pub async fn move_computer(
         password,
     };
     let params = move_computer_params(&server, &computer_name, &target_ou)?;
-    executor::execute_ad_script(&creds, MOVE_COMPUTER_SCRIPT, &params)
+    let done = executor::execute_ad_script(&creds, MOVE_COMPUTER_SCRIPT, &params)?;
+    changed(
+        &text(&params, "server"),
+        Kind::Computer,
+        &format!("{}$", text(&params, "name")),
+    );
+    Ok(done)
 }

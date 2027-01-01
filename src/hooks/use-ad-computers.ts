@@ -20,6 +20,17 @@ export function useComputers(request: PageRequest) {
   });
 }
 
+/** IP addresses come from DNS, so the list shows first and they follow. */
+export function useComputerAddresses(computers: AdComputer[] | undefined) {
+  const names = [...new Set((computers ?? []).filter((c) => c.IPv4Address === undefined).map((c) => String(c.DNSHostName ?? "")))].filter(Boolean).sort();
+  return useQuery({
+    queryKey: ["computer-addresses", names],
+    queryFn: () => ad.getComputerAddresses(names),
+    enabled: names.length > 0,
+    staleTime: 10 * 60 * 1000,
+  });
+}
+
 export function useComputerDetail(name: string | null) {
   const connected = useCredentialStore((s) => s.isConnected);
   const client = useQueryClient();

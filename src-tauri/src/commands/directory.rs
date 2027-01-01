@@ -1,6 +1,7 @@
 use serde_json::json;
 
-use crate::powershell::{executor, sanitizer};
+use crate::directory::{answer_or, answers, folders, off_thread};
+use crate::powershell::{executor, params::text, sanitizer};
 
 pub(crate) const GET_OU_TREE_SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
@@ -13,7 +14,12 @@ if ($ous.Count -eq 0) { @() | ConvertTo-Json -Compress } else { $ous | ConvertTo
 #[tauri::command]
 pub async fn get_ou_tree(server: String) -> Result<String, String> {
     let params = json!({ "server": sanitizer::sanitize_server(&server)? });
-    executor::execute_ps_script(GET_OU_TREE_SCRIPT, &params)
+    off_thread(move || {
+        folders(&text(&params, "server"))
+            .map(|tree| tree.to_string())
+            .or_else(|_| executor::execute_ps_script(GET_OU_TREE_SCRIPT, &params))
+    })
+    .await
 }
 
 pub(crate) const GET_OU_CONTENTS_SCRIPT: &str = r#"
@@ -40,5 +46,11 @@ pub async fn get_ou_contents(server: String, ou_dn: String) -> Result<String, St
         "server": sanitizer::sanitize_server(&server)?,
         "ouDn": sanitizer::sanitize_dn(&ou_dn)?,
     });
-    executor::execute_ps_script(GET_OU_CONTENTS_SCRIPT, &params)
+    let dn = text(&params, "ouDn");
+    answer_or(
+        text(&params, "server"),
+        move |copy| Some(answers::folder_contents(copy, &dn)),
+        move || executor::execute_ps_script(GET_OU_CONTENTS_SCRIPT, &params),
+    )
+    .await
 }

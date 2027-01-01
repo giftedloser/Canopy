@@ -10,7 +10,9 @@ import { PAGES, TopBar } from "@/components/layout/top-bar";
 import { ActionDialogs } from "@/components/shared/object-action-dialogs";
 import { SearchCommand } from "@/components/shared/search-command";
 import { LoadingState, NotConnected } from "@/components/shared/states";
+import { useDirectoryPulse } from "@/hooks/use-directory-pulse";
 import { formatErrorMessage } from "@/lib/feedback";
+import { refreshDirectory } from "@/lib/tauri-ad";
 import { useConnectionStore } from "@/stores/connection-dialog-store";
 import { useCredentialStore } from "@/stores/credential-store";
 
@@ -35,13 +37,15 @@ export function AppLayout() {
   const fetching = useIsFetching({ predicate: (q) => (PAGE_QUERIES[pathname] ?? []).includes(String(q.queryKey[0])) });
 
   useEffect(() => void connectAtStart(), [connectAtStart]);
+  useDirectoryPulse();
 
-  // Marks the page's data as old and waits only for what is on screen.
+  // Reads the directory again, then asks for what is on screen.
   const refresh = useCallback(async () => {
     const keys = PAGE_QUERIES[pathname];
     if (!connected || !keys) return;
     setRefreshing(true);
     try {
+      await refreshDirectory();
       await Promise.all(keys.map((key) => client.invalidateQueries({ queryKey: [key] }, { throwOnError: true })));
     } catch (error) {
       toast.error(`Could not refresh. ${formatErrorMessage(error, "")}`);

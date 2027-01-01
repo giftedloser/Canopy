@@ -3,7 +3,7 @@
 ## Overview
 
 Canopy is a Tauri desktop application with a React frontend and a Rust backend.
-The frontend is responsible for routing, state management, caching, and UX. The backend owns the security boundary around PowerShell execution and Active Directory access.
+The frontend is responsible for routing, state management, caching, and UX. The backend owns Active Directory access: LDAP for fast reads, and PowerShell for everything else.
 
 ## Frontend
 
@@ -20,7 +20,7 @@ Key characteristics:
 - Pages are lazy-loaded
 - The tree rings are plain SVG, drawn in `src/lib/rings.ts` and `src/components/rings`. There is no chart library
 - The demo directory is only in development and demo builds
-- Query persistence is scoped to the active user, server, and domain context
+- The interface's query cache is scoped to the active user, server, and domain context
 - The top refresh action refetches relevant query families instead of all data globally
 
 ## Backend
@@ -30,7 +30,8 @@ The backend is implemented in Rust and exposed through Tauri commands.
 Primary backend responsibilities:
 
 - Discover and validate the Active Directory connection context
-- Run read-only PowerShell directory queries
+- Read people, computers and groups over LDAP and keep them in memory (`src-tauri/src/directory`)
+- Run read-only PowerShell queries for single records, the deeper reports, and everything else when LDAP is not available
 - Gate write operations behind explicit credentials
 - Validate input shape and pass every value to PowerShell as JSON data, never as script text
 - Return JSON payloads that the frontend can parse consistently
@@ -40,10 +41,10 @@ Primary backend responsibilities:
 The read path is optimized for low-friction access:
 
 1. The frontend calls a Tauri command with the selected domain controller context.
-2. The backend validates input shape and sends the values to a fixed PowerShell script as one JSON object.
-3. Read-only PowerShell commands run through a shared session to avoid per-read process startup cost.
-4. If the shared read session fails, the backend falls back to the original isolated one-shot execution path.
-5. Results are returned as JSON and cached with bounded TTLs based on query type.
+2. The backend validates input shape. Lists, search, counts and the plain reports are answered from the copy in memory.
+3. If there is no copy and LDAP does not answer, the same values go to a fixed PowerShell script as one JSON object. Both ways return the same JSON.
+4. Opening a record and the deeper reports always use PowerShell. Reads share one session and reports have another, so a long report does not hold up a person.
+5. If a shared session fails, the backend falls back to an isolated one-shot run.
 
 This keeps the app fast without weakening the write boundary.
 
@@ -63,8 +64,11 @@ Write operations do not use the shared read session.
 
 Caching is layered:
 
-- In-memory query caching for navigation smoothness
-- Connection-scoped persisted query storage with per-query expiration windows
-- Targeted refetch on user-triggered refresh
+- The backend holds one copy of the directory in memory, for the connected domain controller. It is never written to disk
+- Every 30 seconds while Canopy is on screen it checks who is locked out. Every 3 minutes it reads everything again. The interface only asks again when something changed
+- After a change, the backend reads that one record again
+- Refresh reads everything now. If that fails the copy is dropped, and so is one older than 10 minutes, so old data never shows as new
+- IP addresses are not in AD. They come from DNS after the list shows, and are remembered for 10 minutes
+- The interface caches query results in memory for quick navigation
 
 The goal is to feel immediate for normal navigation while still allowing administrators to refresh live directory state when needed without keeping stale results around all day.

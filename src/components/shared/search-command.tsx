@@ -8,6 +8,7 @@ import { RingWait } from "@/components/rings/marks";
 import { plainInput } from "@/components/ui/field";
 import { StatusMark, statusOf, type Status } from "@/components/ui/status";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useTypingDelay } from "@/hooks/use-directory-pulse";
 import { useScope } from "@/hooks/use-scope";
 import { REPORTS } from "@/lib/reports";
 import { searchTerm } from "@/lib/sign-in";
@@ -125,7 +126,7 @@ function Finder({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("");
   const [picked, setPicked] = useState(0);
   const typed = searchTerm(text);
-  const term = useDebouncedValue(typed, 250);
+  const term = useDebouncedValue(typed, useTypingDelay(250));
   const found = useEverything(term);
   const settled = term === typed;
   const waiting = typed.length >= LEAST && (!settled || found.waiting);

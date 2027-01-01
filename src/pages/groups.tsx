@@ -37,13 +37,13 @@ export default function GroupsPage() {
   const list = useListState("Name");
   const ouScopes = useScope();
   const search = list.search.trim();
-  // Counting members is slow, so the list shows first and the counts follow.
+  // Without the copy in memory counting is slow, so the counts follow the list.
   const byCount = list.sort.by === "MemberCount";
   const groups = useGroups({ search, page: list.page, pageSize: list.pageSize, sortBy: list.sort.by, sortDir: list.sort.dir, includeMemberCounts: byCount });
-  const counts = useGroupMemberCounts(groups.data?.items.map((g) => g.DistinguishedName ?? "") ?? [], !byCount);
+  const counts = useGroupMemberCounts(groups.data?.items.filter((g) => g.MemberCount == null).map((g) => g.DistinguishedName ?? "") ?? [], !byCount);
   const rows = groups.data?.items.map((g) => ({
     ...g,
-    MemberCount: byCount ? g.MemberCount : counts.error ? null : counts.data ? (counts.data[g.DistinguishedName ?? ""] ?? null) : undefined,
+    MemberCount: byCount || g.MemberCount != null ? g.MemberCount : counts.error ? null : counts.data ? (counts.data[g.DistinguishedName ?? ""] ?? null) : undefined,
   }));
 
   const load = useCallback(async () => {

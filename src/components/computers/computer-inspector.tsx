@@ -78,7 +78,7 @@ export function ComputerInspector({ name, onClose }: { name: string; onClose: ()
           <>
             <Facts title="Network">
               <Fact label="DNS name" value={computer.DNSHostName as string} copy={computer.DNSHostName as string} />
-              <Fact label="IP address" value={computer.IPv4Address ?? "Not in DNS"} copy={computer.IPv4Address ?? undefined} />
+              <Fact label="IP address" value={computer.IPv4Address === undefined ? undefined : (computer.IPv4Address ?? "Not in DNS")} copy={computer.IPv4Address ?? undefined} />
               <Fact label="Last sign-in" value={computer.LastLogonDate ? `${formatDateTime(computer.LastLogonDate)}, ${relativeTime(computer.LastLogonDate)}` : "Never"} />
             </Facts>
             <Facts title="System">

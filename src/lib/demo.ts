@@ -197,7 +197,7 @@ function daysSince(d: string | null) {
 }
 
 const USER_FIELDS = ["Name", "SamAccountName", "DisplayName", "EmailAddress", "Department", "Title", "Enabled", "LockedOut", "LastLogonDate", "WhenCreated", "DistinguishedName", "Description", "EmployeeNumber"];
-const COMPUTER_FIELDS = ["Name", "OperatingSystem", "OperatingSystemVersion", "LastLogonDate", "Enabled", "IPv4Address", "DistinguishedName", "WhenCreated", "Description", "DNSHostName", "Location"];
+const COMPUTER_FIELDS = ["Name", "OperatingSystem", "OperatingSystemVersion", "LastLogonDate", "Enabled", "DistinguishedName", "WhenCreated", "Description", "DNSHostName", "Location"];
 const GROUP_FIELDS = ["Name", "SamAccountName", "GroupCategory", "GroupScope", "Description", "WhenCreated", "ManagedBy", "DistinguishedName", "MemberCount"];
 const withCount = (g: Group) => ({ ...g, MemberCount: g.members.length });
 
@@ -274,6 +274,7 @@ const findGroup = (name: unknown) => groups.find((g) => lower(g.Name) === lower(
 export async function demo<T>(cmd: string, args: Record<string, any> = {}): Promise<T> {
   await new Promise((r) => setTimeout(r, 120));
   const scopes = args.ouScopes ?? args.ou_scopes;
+  if (cmd === "refresh_directory") return true as T;
   const result = ((): string => {
     switch (cmd) {
       case "test_connection":
@@ -314,7 +315,15 @@ export async function demo<T>(cmd: string, args: Record<string, any> = {}): Prom
         return json(u ? groups.filter((g) => g.members.includes(u.DistinguishedName)).map(groupRow) : []);
       }
       case "get_computers":
-        return page(computers.filter((c) => inScopes(c.DistinguishedName, scopes) && matches(c, args.search, ["Name", "DNSHostName", "OperatingSystem", "IPv4Address", "Description"])), args, COMPUTER_FIELDS);
+        return page(
+          computers.filter((c) => inScopes(c.DistinguishedName, scopes) && matches(c, args.search, ["Name", "DNSHostName", "OperatingSystem", "IPv4Address", "Description"])),
+          args,
+          args.fetchAll || args.sortBy === "IPv4Address" ? [...COMPUTER_FIELDS, "IPv4Address"] : COMPUTER_FIELDS
+        );
+      case "get_computer_addresses":
+        return json(Object.fromEntries((args.names as string[]).map((name) => [name, computers.find((c) => c.DNSHostName === name)?.IPv4Address ?? null])));
+      case "directory_pulse":
+        return json({ read_at: NOW, changed: false });
       case "get_computer_detail": {
         const c = findComputer(args.computerName ?? args.computer_name);
         if (!c) throw `Cannot find an object with identity: '${args.computerName}'`;

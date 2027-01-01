@@ -1,7 +1,13 @@
 use serde_json::{json, Value};
 
+use crate::directory::{
+    answer_or,
+    answers::{self, Ask},
+    snapshot::{changed, Kind},
+};
 use crate::powershell::{
     executor::{self, AdCredentials},
+    params::text,
     sanitizer,
     scripts::SEARCH_FILTER_HELPER,
 };
@@ -11,27 +17,7 @@ use crate::powershell::{
 /// empty group.
 pub(crate) const EXACT_GROUP_MEMBER_COUNT_HELPER: &str = r#"function Get-ExactGroupMemberCount([string] $identity) {
     try {
-        $count = 0
-        $start = 0
-        while ($true) {
-            $rangeAttr = "member;range=$start-$($start + 1499)"
-            $rangeGroup = Get-ADGroup -Identity $identity -Server $server -Properties $rangeAttr
-            $rangeProp = $rangeGroup.PSObject.Properties | Where-Object { $_.Name -like 'member;range=*' } | Select-Object -First 1
-            if (-not $rangeProp) {
-                return $count
-            }
-
-            $rangeMembers = @($rangeProp.Value)
-            $count += $rangeMembers.Count
-
-            if ($rangeProp.Name -match '^member;range=\d+-\*$' -or $rangeMembers.Count -eq 0) {
-                break
-            }
-
-            $start += $rangeMembers.Count
-        }
-
-        return $count
+        return @((Get-ADGroup -Identity $identity -Server $server -Properties Members).Members).Count
     } catch {
         return $null
     }
@@ -194,7 +180,13 @@ pub async fn get_groups(
         include_member_counts,
         lookup_mode,
     )?;
-    executor::execute_ps_script(&get_groups_script(), &params)
+    let ask = Ask::from(&params);
+    answer_or(
+        text(&params, "server"),
+        move |copy| Some(answers::groups(copy, &ask)),
+        move || executor::execute_ps_script(&get_groups_script(), &params),
+    )
+    .await
 }
 
 pub(crate) const GET_GROUP_MEMBER_COUNTS_SCRIPT: &str = r#"$server = [string]$params.server
@@ -227,7 +219,13 @@ pub async fn get_group_member_counts(
         .collect::<Result<Vec<_>, _>>()?;
 
     let params = json!({ "server": srv, "groupDns": group_dns });
-    executor::execute_ps_script(&get_group_member_counts_script(), &params)
+    let asked = params.clone();
+    answer_or(
+        text(&params, "server"),
+        move |copy| Some(answers::member_counts(copy, &asked)),
+        move || executor::execute_ps_script(&get_group_member_counts_script(), &params),
+    )
+    .await
 }
 
 pub(crate) const GET_GROUP_MEMBERS_SCRIPT: &str = r#"Get-ADGroupMember -Identity ([string]$params.groupName) -Server ([string]$params.server) |
@@ -276,7 +274,13 @@ pub async fn add_group_member(
         password,
     };
     let params = group_member_params(&server, &group_name, &member_sam)?;
-    executor::execute_ad_script(&creds, ADD_GROUP_MEMBER_SCRIPT, &params)
+    let done = executor::execute_ad_script(&creds, ADD_GROUP_MEMBER_SCRIPT, &params)?;
+    changed(
+        &text(&params, "server"),
+        Kind::Group,
+        &text(&params, "groupName"),
+    );
+    Ok(done)
 }
 
 #[tauri::command]
@@ -294,7 +298,13 @@ pub async fn remove_group_member(
         password,
     };
     let params = group_member_params(&server, &group_name, &member_sam)?;
-    executor::execute_ad_script(&creds, REMOVE_GROUP_MEMBER_SCRIPT, &params)
+    let done = executor::execute_ad_script(&creds, REMOVE_GROUP_MEMBER_SCRIPT, &params)?;
+    changed(
+        &text(&params, "server"),
+        Kind::Group,
+        &text(&params, "groupName"),
+    );
+    Ok(done)
 }
 
 pub(crate) const CREATE_GROUP_SCRIPT: &str = r#"$newGroup = @{
@@ -358,5 +368,7 @@ pub async fn create_group(
         "description": description,
     });
 
-    executor::execute_ad_script(&creds, CREATE_GROUP_SCRIPT, &params)
+    let done = executor::execute_ad_script(&creds, CREATE_GROUP_SCRIPT, &params)?;
+    changed(&text(&params, "server"), Kind::Group, &text(&params, "sam"));
+    Ok(done)
 }
