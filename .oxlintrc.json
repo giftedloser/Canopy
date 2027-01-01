@@ -24,11 +24,5 @@
     "jsx-a11y/click-events-have-key-events": "off",
     "jsx-a11y/interactive-supports-focus": "off",
     "no-control-regex": "off"
-  },
-  "ignorePatterns": [
-    "src/components/layout/sidebar.tsx",
-    "src/components/shared/context-menu.tsx",
-    "src/components/shared/pagination-bar.tsx",
-    "src/hooks/use-resizable-columns.ts"
-  ]
+  }
 }
