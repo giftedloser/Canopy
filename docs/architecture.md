@@ -31,7 +31,7 @@ Primary backend responsibilities:
 
 - Discover and validate the Active Directory connection context
 - Read people, computers and groups over LDAP and keep them in memory (`src-tauri/src/directory`)
-- Run read-only PowerShell queries for single records, the deeper reports, and everything else when LDAP is not available
+- Run read-only PowerShell queries for single records, and for everything else when LDAP is not available
 - Gate write operations behind explicit credentials
 - Validate input shape and pass every value to PowerShell as JSON data, never as script text
 - Return JSON payloads that the frontend can parse consistently
@@ -41,9 +41,9 @@ Primary backend responsibilities:
 The read path is optimized for low-friction access:
 
 1. The frontend calls a Tauri command with the selected domain controller context.
-2. The backend validates input shape. Lists, search, counts and the plain reports are answered from the copy in memory.
+2. The backend validates input shape. Lists, search, counts and most reports are answered from the copy in memory. Reports on service names, delegation, SID history and memberships ask AD over LDAP for just the accounts that match (`directory/reports.rs`).
 3. If there is no copy and LDAP does not answer, the same values go to a fixed PowerShell script as one JSON object. Both ways return the same JSON.
-4. Opening a record and the deeper reports always use PowerShell. Reads share one session and reports have another, so a long report does not hold up a person.
+4. Opening a record always uses PowerShell. Reads share one session and reports that fall back have another, so a long report does not hold up a person.
 5. If a shared session fails, the backend falls back to an isolated one-shot run.
 
 This keeps the app fast without weakening the write boundary.

@@ -210,34 +210,139 @@ fn live_counts_match() {
     }
 }
 
+// Each part reads on its own, so they can run side by side.
 #[test]
 #[ignore = "needs a real domain"]
-fn live_people_reports_match() {
-    compare_reports(|id| !id.contains("group") && !id.contains("computer"));
+fn live_reports_people_match() {
+    compare_reports(&[
+        "locked_accounts",
+        "disabled_accounts",
+        "inactive_users",
+        "expiring_passwords",
+        "never_logged_in",
+        "no_email",
+        "password_never_expires",
+    ]);
 }
 
 #[test]
 #[ignore = "needs a real domain"]
-fn live_other_reports_match() {
-    compare_reports(|id| id.contains("group") || id.contains("computer"));
+fn live_reports_groups_match() {
+    compare_reports(&["empty_groups", "large_groups", "group_nesting_depth"]);
 }
 
-fn compare_reports(wanted: fn(&str) -> bool) {
+#[test]
+#[ignore = "needs a real domain"]
+fn live_reports_computers_match() {
+    compare_reports(&[
+        "computer_os_breakdown",
+        "computers_not_reporting",
+        "outdated_operating_systems",
+    ]);
+}
+
+#[test]
+#[ignore = "needs a real domain"]
+fn live_reports_admins_match() {
+    compare_reports(&["privileged_accounts", "stale_privileged_accounts"]);
+}
+
+#[test]
+#[ignore = "needs a real domain"]
+fn live_reports_services_match() {
+    compare_reports(&[
+        "service_accounts",
+        "spn_accounts",
+        "old_password_active_users",
+    ]);
+}
+
+#[test]
+#[ignore = "needs a real domain"]
+fn live_reports_rights_match() {
+    compare_reports(&["delegation_enabled", "admincount_accounts"]);
+}
+
+#[test]
+#[ignore = "needs a real domain"]
+fn live_reports_history_match() {
+    compare_reports(&["sidhistory_present"]);
+}
+
+#[test]
+#[ignore = "needs a real domain"]
+fn live_reports_disabled_match() {
+    compare_reports(&["disabled_accounts_in_groups"]);
+}
+
+/// Says whether names only come in another order, and how far days are apart.
+fn explain_differences(old: &[Value], new: &[Value]) {
+    let names = |row: &Value| {
+        let text = text(row, "NestedGroups");
+        let mut names: Vec<String> = text.split("; ").map(str::to_string).collect();
+        names.sort();
+        names
+    };
+    let mut days: BTreeMap<i64, usize> = BTreeMap::new();
+    let mut other_names = 0;
+    for a in old {
+        let Some(b) = new
+            .iter()
+            .find(|b| b["DistinguishedName"] == a["DistinguishedName"])
+        else {
+            continue;
+        };
+        other_names += usize::from(names(a) != names(b));
+        if let (Some(x), Some(y)) = (a["PasswordAgeDays"].as_i64(), b["PasswordAgeDays"].as_i64()) {
+            *days.entry(y - x).or_default() += 1;
+        }
+    }
+    if other_names > 0 {
+        println!("    nested groups that are not the same: {other_names}");
+    }
+    if !days.is_empty() {
+        println!("    password age, days apart and how many: {days:?}");
+    }
+}
+
+/// Every report again with Settings limited to two folders.
+#[test]
+#[ignore = "needs a real domain"]
+fn live_reports_in_scope_match() {
     let copy = start();
-    let params = json!({ "server": copy.server, "ouScopes": [] });
-    for id in reports::REPORT_TYPES.into_iter().filter(|id| wanted(id)) {
-        let Some(new) = answers::report(&copy, id, &Folders::from(&params), now()) else {
+    let folder = |dn: &str| super::model::folder(dn).to_string();
+    let scopes = [
+        folder(&copy.people[copy.people.len() / 2].dn),
+        folder(folder(&copy.groups[copy.groups.len() / 2].dn).as_str()),
+    ];
+    compare_reports_in(&copy, &reports::REPORT_TYPES, json!(scopes));
+}
+
+fn compare_reports(ids: &[&str]) {
+    compare_reports_in(&start(), ids, json!([]));
+}
+
+fn compare_reports_in(copy: &Snapshot, ids: &[&str], scopes: Value) {
+    let params = json!({ "server": copy.server, "ouScopes": scopes });
+    for id in ids {
+        let fast = timed(&format!("{id}, now"), || {
+            super::reports::run(copy, id, &Folders::from(&params), now())
+        });
+        let Some(new) = fast else {
+            println!("{id}: NOT ANSWERED");
             continue;
         };
         let text = reports::report_script(id).expect("a script");
         let raw = timed(id, || execute_ps_report(&text, &params)).expect("runs");
         let old = serde_json::from_str(raw.trim()).expect("JSON");
-        let key = if id == "computer_os_breakdown" {
+        let key = if *id == "computer_os_breakdown" {
             "os"
         } else {
             "DistinguishedName"
         };
-        compare(id, &rows(&old), &rows(&new), key);
+        let (old, new) = (rows(&old), rows(&new));
+        compare(id, &old, &new, key);
+        explain_differences(&old, &new);
     }
 }
 

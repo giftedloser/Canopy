@@ -737,6 +737,77 @@ ConvertTo-Json -InputObject $out -Compress"#
     assert_eq!(parse_json(&output), json!(expected));
 }
 
+/// The support dates are written down twice, for the fast report and for the
+/// PowerShell one. Both must say the same about every system.
+#[cfg(windows)]
+#[test]
+fn both_past_support_reports_agree() {
+    let systems = [
+        "Windows 11 Pro",
+        "Windows 11 Enterprise",
+        "Windows 11 Enterprise LTSC",
+        "Windows 10 Pro",
+        "Windows 10 Enterprise LTSC",
+        "Windows 10 Enterprise 2016 LTSB",
+        "Windows 7 Professional",
+        "Windows 8.1 Pro",
+        "Windows Server 2008 R2 Standard",
+        "Windows Server\u{ae} 2008 Standard",
+        "Windows Server 2016 Standard",
+        "Windows Server 2022 Datacenter",
+        "Windows 2000 Server",
+        "Ubuntu",
+    ];
+    let versions = [
+        "",
+        "5.1",
+        "10.0 (14393)",
+        "10.0 (17763)",
+        "10.0 (19045)",
+        "10.0 (22000)",
+        "10.0 (22621)",
+        "10.0 (22631)",
+        "10.0 (26100)",
+        "10.0.26200",
+        "10.0 (99999)",
+    ];
+    let days = [
+        "20230101", "20231010", "20241008", "20251013", "20251014", "20251111", "20261110",
+        "20270111", "20270112", "20271012", "20281010",
+    ];
+    let helpers = reports::report_script("outdated_operating_systems").expect("report");
+    let helpers = helpers
+        .split("$today = Get-Date")
+        .next()
+        .expect("helpers come first");
+    let script = format!(
+        r#"{helpers}
+$out = @(foreach ($day in @($params.days)) {{
+    $today = [datetime]::ParseExact($day, 'yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture)
+    foreach ($os in @($params.systems)) {{
+        foreach ($version in @($params.versions)) {{ [string](Get-OperatingSystemRisk $os $version $today) }}
+    }}
+}})
+ConvertTo-Json -InputObject $out -Compress"#
+    );
+    let params = json!({
+        "server": "dc1", "ouScopes": [], "days": days, "systems": systems, "versions": versions,
+    });
+    let old = parse_json(&run_read(&script, &params).0);
+    let mut at = 0;
+    for day in days {
+        let now = crate::directory::model::from_ldap_time(&format!("{day}000000")).expect("a day");
+        for system in systems {
+            for version in versions {
+                let new = crate::directory::reports::support_ended(system, version, now);
+                assert_eq!(old[at], new.unwrap_or_default(), "{system} {version} {day}");
+                at += 1;
+            }
+        }
+    }
+    assert_eq!(old.as_array().map(Vec::len), Some(at));
+}
+
 #[cfg(windows)]
 #[test]
 fn group_names_with_commas_stay_whole() {

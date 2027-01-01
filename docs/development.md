@@ -43,7 +43,7 @@ npm run build
 
 - `npm run dev` in a browser and `npm run demo:build` use the made-up directory in `src/lib/demo.ts`. Only the normal Tauri app reaches Active Directory.
 - The desktop application assumes a Windows environment with AD connectivity.
-- Without RSAT, lists still load over LDAP, but opening a record, every change and the deeper reports fail with a message that says what to install.
+- Without RSAT, lists and reports still load over LDAP, but opening a record and every change fail with a message that says what to install.
 - `cargo test live_ -- --ignored --nocapture` in `src-tauri` compares the fast reads with the PowerShell scripts on the domain this PC is joined to. It only reads, and prints counts, times and field names. Run it after changing `src/directory` or a read script. Ties may come out in another order, and a record that changes during the run shows as a difference.
 
 ## Repository Hygiene

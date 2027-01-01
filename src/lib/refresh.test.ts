@@ -1,13 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { isQuick } from "./refresh";
+import { QueryClient } from "@tanstack/react-query";
+import { expect, it } from "vitest";
+import { refreshLists } from "./refresh";
 
-describe("what the background check asks for again", () => {
-  it("covers the lists and the reports answered from memory", () => {
-    expect(isQuick(["users-snapshot", "", 1])).toBe(true);
-    expect(isQuick(["report", "locked_accounts", []])).toBe(true);
-  });
-  it("leaves out the slow reports and the open record", () => {
-    expect(isQuick(["report", "privileged_accounts", []])).toBe(false);
-    expect(isQuick(["user", "ari.alder"])).toBe(false);
-  });
+it("asks again for lists and reports, and leaves the open record alone", () => {
+  const client = new QueryClient();
+  const keys = [["users-snapshot", "", 1], ["report", "privileged_accounts", []], ["user-detail", "ari.alder"]];
+  keys.forEach((key) => client.setQueryData(key, []));
+  refreshLists(client);
+  expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, false]);
 });

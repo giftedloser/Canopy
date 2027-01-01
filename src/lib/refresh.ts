@@ -10,17 +10,11 @@ const GROUP = ["groups", "groups-lookup", "dashboard-stats", "ou-contents", "rep
 
 export const AFTER = { user: USER, computer: COMPUTER, membership: MEMBERSHIP, group: GROUP };
 
-/** What Canopy answers from the copy it holds in memory. */
-const LISTS = new Set(["users-snapshot", "computers-snapshot", "groups", "groups-lookup", "group-member-counts", "dashboard-stats", "computer-os-breakdown", "ou-contents", "find"]);
-const QUICK_REPORTS = new Set(["locked_accounts", "disabled_accounts", "inactive_users", "expiring_passwords", "never_logged_in", "no_email", "password_never_expires", "computer_os_breakdown", "empty_groups", "large_groups"]);
-
-/** Leaves out the reports that go to AD, which can take minutes. */
-export function isQuick(key: readonly unknown[]): boolean {
-  return LISTS.has(String(key[0])) || (key[0] === "report" && QUICK_REPORTS.has(String(key[1])));
-}
+/** What can change when the copy Canopy holds in memory does. */
+const LISTS = new Set(["users-snapshot", "computers-snapshot", "groups", "groups-lookup", "group-member-counts", "dashboard-stats", "computer-os-breakdown", "ou-contents", "find", "report"]);
 
 export function refreshLists(client: QueryClient) {
-  void client.invalidateQueries({ predicate: (query) => isQuick(query.queryKey) });
+  void client.invalidateQueries({ predicate: (query) => LISTS.has(String(query.queryKey[0])) });
 }
 
 export function refreshAfter(client: QueryClient, kind: keyof typeof AFTER) {

@@ -9,6 +9,7 @@ pub mod answers;
 pub mod dns;
 pub mod ldap;
 pub mod model;
+pub mod reports;
 pub mod snapshot;
 pub mod text;
 
