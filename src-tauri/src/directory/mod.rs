@@ -21,6 +21,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
+use self::answers::Folders;
 use self::ldap::{escape, Ldap, Scope};
 use self::model::{COMPUTER_FILTER, PEOPLE_FILTER};
 use self::snapshot::{Kind, Snapshot};
@@ -40,18 +41,24 @@ pub async fn off_thread<T: Send + 'static>(
         .map_err(|_| "The read stopped unexpectedly".to_string())?
 }
 
-/// Answers from memory, or runs `script` when that is not possible.
+/// Answers from memory, or runs `script` when that is not possible. A folder
+/// from Settings that the copy does not know goes to the script, which fails
+/// on a missing one. From memory it would only look empty.
 pub async fn answer_or(
-    server: String,
+    params: Value,
     answer: impl FnOnce(&Snapshot) -> Option<Value> + Send + 'static,
     script: impl FnOnce() -> Result<String, String> + Send + 'static,
 ) -> Result<String, String> {
-    off_thread(move || match snapshot::current(&server) {
-        Ok(copy) => match answer(&copy) {
+    off_thread(move || {
+        let server = params["server"].as_str().unwrap_or_default();
+        let value = snapshot::current(server)
+            .ok()
+            .filter(|copy| copy.knows(&Folders::from(&params)))
+            .and_then(|copy| answer(&copy));
+        match value {
             Some(value) => Ok(value.to_string()),
             None => script(),
-        },
-        Err(_) => script(),
+        }
     })
     .await
 }

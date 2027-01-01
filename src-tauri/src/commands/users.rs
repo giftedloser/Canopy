@@ -237,7 +237,7 @@ pub async fn get_users(
         .is_some_and(|f| !f.is_empty());
     let ask = Ask::from(&params);
     answer_or(
-        text(&params, "server"),
+        params.clone(),
         move |copy| (!by_hand).then(|| answers::users(copy, &ask)),
         move || executor::execute_ps_script(&get_users_script(), &params),
     )

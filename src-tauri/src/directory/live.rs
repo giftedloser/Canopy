@@ -39,7 +39,7 @@ fn rows(value: &Value) -> Vec<Value> {
 
 /// Counts rows only one side has, fields that differ, and rows out of order.
 fn compare(what: &str, old: &[Value], new: &[Value], key: &str) -> usize {
-    let id = |row: &Value| row[key].as_str().unwrap_or_default().to_lowercase();
+    let id = |row: &Value| row[key].as_str().unwrap_or_default().to_string();
     let by_id: HashMap<String, &Value> = new.iter().map(|r| (id(r), r)).collect();
     let mut differ: BTreeMap<String, usize> = BTreeMap::new();
     let mut only_old = 0;
@@ -303,6 +303,28 @@ fn explain_differences(old: &[Value], new: &[Value]) {
     if !days.is_empty() {
         println!("    password age, days apart and how many: {days:?}");
     }
+}
+
+/// A folder that is not there must go to PowerShell, never look empty.
+#[test]
+#[ignore = "needs a real domain"]
+fn live_missing_folder_is_not_empty() {
+    let copy = start();
+    let scope = |dn: &str| Folders::from(&json!({ "ouScopes": [dn] }));
+    let gone = scope(&format!("OU=canopy-not-there,{}", copy.base));
+    assert!(!copy.knows(&gone));
+    assert!(copy.knows(&scope(super::model::folder(&copy.people[0].dn))));
+    for id in [
+        "privileged_accounts",
+        "service_accounts",
+        "group_nesting_depth",
+    ] {
+        assert!(
+            super::reports::run(&copy, id, &gone, now()).is_none(),
+            "{id}"
+        );
+    }
+    println!("missing folder: ok, {} folders known", copy.folders.len());
 }
 
 /// Every report again with Settings limited to two folders.

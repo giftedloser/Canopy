@@ -4,13 +4,15 @@
 //! Lists and counts are answered from it. Opening one record and every change
 //! still go to AD.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use super::answers::Folders;
 use super::ldap::{escape, Ldap, Row, Scope};
 use super::model::*;
+use super::text::fold;
 
 /// How old the copy may get before it is read again.
 const REREAD_AFTER: Duration = Duration::from_secs(3 * 60);
@@ -28,6 +30,8 @@ pub struct Snapshot {
     pub people: Vec<Person>,
     pub computers: Vec<Computer>,
     pub groups: Vec<Group>,
+    /// Every folder people, computers and groups can be in, folded.
+    pub folders: HashSet<String>,
     /// Milliseconds since 1970.
     pub read_at: i64,
 }
@@ -37,6 +41,12 @@ impl Snapshot {
         self.people == other.people
             && self.computers == other.computers
             && self.groups == other.groups
+            && self.folders == other.folders
+    }
+
+    /// Whether every folder Settings limits Canopy to is still there.
+    pub fn knows(&self, folders: &Folders) -> bool {
+        folders.all_in(&self.folders)
     }
 }
 
@@ -423,6 +433,15 @@ fn load(server: &str) -> Result<Snapshot, String> {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64);
 
+    let mut folders = HashSet::from([fold(&base)]);
+    ldap.search(
+        &base,
+        Scope::Subtree,
+        "(|(objectCategory=organizationalUnit)(objectCategory=container))",
+        &["distinguishedName"],
+        |row| folders.extend(row.text("distinguishedName").map(|dn| fold(&dn))),
+    )?;
+
     let gone = |_| "A read stopped unexpectedly".to_string();
     let (people, computers, groups) = thread::scope(|scope| {
         let computers = scope.spawn(|| {
@@ -458,6 +477,7 @@ fn load(server: &str) -> Result<Snapshot, String> {
         people,
         computers,
         groups,
+        folders,
         read_at,
     })
 }
@@ -475,6 +495,23 @@ mod tests {
             ..Person::default()
         }
         .indexed(None)
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_is_not_answered_from_memory() {
+        let snapshot = Snapshot {
+            folders: HashSet::from([fold("OU=Sales,DC=lakeside,DC=example")]),
+            ..Snapshot::default()
+        };
+        let knows = |scopes: &[&str]| {
+            snapshot.knows(&Folders::from(&serde_json::json!({ "ouScopes": scopes })))
+        };
+        assert!(knows(&[]));
+        assert!(knows(&["ou=sales,dc=lakeside,dc=example"]));
+        assert!(!knows(&[
+            "OU=Sales,DC=lakeside,DC=example",
+            "OU=Old,DC=lakeside,DC=example"
+        ]));
     }
 
     #[test]

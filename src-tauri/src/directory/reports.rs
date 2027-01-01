@@ -1,8 +1,9 @@
 //! The deeper reports. What the copy in memory holds is answered from there.
 //! Service names, delegation, SID history and memberships are not kept, so
-//! those reports ask AD for just the accounts that have them.
+//! those reports ask AD. They take nothing from the copy: an account or group
+//! that was added or moved since would be left out without a word.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -27,22 +28,20 @@ fn deeper(copy: &Snapshot, id: &str, folders: &Folders, now: i64) -> Result<Opti
         "outdated_operating_systems" => past_support(copy, folders, now),
         "privileged_accounts" => privileged(&ask()?.privileged()?, None),
         "stale_privileged_accounts" => privileged(&ask()?.privileged()?, Some(now)),
-        "service_accounts" => service_accounts(copy, folders, &ask()?.service_details()?, now),
-        "spn_accounts" => spn_accounts(&ask()?.people(
-            "(servicePrincipalName=*)",
-            &["servicePrincipalName", "msDS-SupportedEncryptionTypes"],
-        )?),
+        "service_accounts" => service_accounts(&ask()?.people("", &SERVICE_DETAILS)?, now),
+        "spn_accounts" => {
+            spn_accounts(&ask()?.people("(servicePrincipalName=*)", &SERVICE_DETAILS)?)
+        }
         "delegation_enabled" => delegation(&ask()?.delegating()?),
         "sidhistory_present" => sid_history(&ask()?.accounts("(sIDHistory=*)", &["sIDHistory"])?),
         "admincount_accounts" => protected(&ask()?.accounts("(adminCount=1)", &[])?),
         "disabled_accounts_in_groups" => {
             let disabled = "(userAccountControl:1.2.840.113556.1.4.803:=2)";
-            in_groups(
-                copy,
-                &ask()?.people(disabled, &["memberOf", "primaryGroupID"])?,
-            )
+            let live = ask()?;
+            let people = live.people(disabled, &["memberOf", "primaryGroupID"])?;
+            in_groups(&live.groups()?, &people)
         }
-        "group_nesting_depth" => nesting(copy, folders, &ask()?.nested()?),
+        "group_nesting_depth" => nesting(&ask()?.groups()?, folders),
         _ => return Ok(None),
     }))
 }
@@ -50,6 +49,8 @@ fn deeper(copy: &Snapshot, id: &str, folders: &Folders, now: i64) -> Result<Opti
 // Bits of userAccountControl.
 const MAY_DELEGATE_ANYWHERE: i64 = 0x8_0000;
 const MAY_SWITCH_PROTOCOL: i64 = 0x100_0000;
+
+const SERVICE_DETAILS: [&str; 2] = ["servicePrincipalName", "msDS-SupportedEncryptionTypes"];
 
 /// What a report needs on top of the lists. Only what was asked for is set.
 #[derive(Clone, Debug, Default)]
@@ -95,8 +96,8 @@ struct Account {
 }
 
 type PersonDetails = (Person, Details);
-/// Each group inside another group, with the groups it is in. All folded DNs.
-type Nested = Vec<(String, Vec<String>)>;
+/// Every group, with the folded DNs of the groups it is in.
+type Groups = Vec<(Group, Vec<String>)>;
 
 struct Live<'a> {
     ldap: Ldap,
@@ -106,8 +107,13 @@ struct Live<'a> {
 
 impl<'a> Live<'a> {
     fn open(copy: &'a Snapshot, folders: &'a Folders) -> Result<Self, String> {
+        let ldap = Ldap::open(&copy.server)?;
+        // Fails on a folder that is gone. Its report would only look empty.
+        for folder in &folders.names {
+            ldap.read(folder, &["distinguishedName"])?;
+        }
         Ok(Self {
-            ldap: Ldap::open(&copy.server)?,
+            ldap,
             copy,
             folders,
         })
@@ -190,41 +196,31 @@ impl<'a> Live<'a> {
         Ok(found)
     }
 
-    /// Service names and encryption of the people who have either, by DN.
-    fn service_details(&self) -> Result<HashMap<String, Details>, String> {
-        let filter = format!(
-            "(&{PEOPLE_FILTER}(|(servicePrincipalName=*)(msDS-SupportedEncryptionTypes=*)))"
-        );
+    fn groups(&self) -> Result<Groups, String> {
         let attributes = [
+            "name",
+            "sAMAccountName",
             "distinguishedName",
-            "servicePrincipalName",
-            "msDS-SupportedEncryptionTypes",
+            "groupType",
+            "objectSid",
+            "memberOf",
         ];
-        let found = self.search(&filter, &attributes, |row| {
-            let dn = row.text("distinguishedName").unwrap_or_default();
-            Ok((fold(&dn), Details::read(row)?))
-        })?;
-        Ok(found.into_iter().collect())
-    }
-
-    fn nested(&self) -> Result<Nested, String> {
-        let filter = format!("(&{GROUP_FILTER}(memberOf=*))");
-        self.search(&filter, &["distinguishedName", "memberOf"], |row| {
-            let dn = row.text("distinguishedName").unwrap_or_default();
-            Ok((fold(&dn), Details::read(row)?.member_of))
+        self.search(GROUP_FILTER, &attributes, |row| {
+            Ok((Group::read(row).0, Details::read(row)?.member_of))
         })
     }
 
     /// Enabled people in an admin group, directly or through other groups,
     /// with the admin groups they are in.
     fn privileged(&self) -> Result<Vec<(Person, String)>, String> {
-        let reach = admin_reach(self.copy, &self.nested()?);
+        let groups = self.groups()?;
+        let reach = admin_reach(&groups);
         let all: HashSet<&str> = reach
             .iter()
             .flat_map(|(_, groups)| groups.iter().map(String::as_str))
             .collect();
         let mut conditions = Vec::new();
-        for group in &self.copy.groups {
+        for (group, _) in &groups {
             if all.contains(group.dn_folded.as_str()) {
                 conditions.push(format!("(memberOf={})", escape(&group.dn)));
                 conditions.extend(group.rid.map(|rid| format!("(primaryGroupID={rid})")));
@@ -241,7 +237,7 @@ impl<'a> Live<'a> {
             .into_values()
             .filter(|(p, _)| p.enabled)
             .map(|(p, details)| {
-                let names = admin_groups(self.copy, &reach, &details);
+                let names = admin_groups(&groups, &reach, &details);
                 (p, names)
             })
             .collect())
@@ -261,20 +257,19 @@ const ADMIN_GROUPS: [&str; 9] = [
 ];
 
 /// For each admin group, itself and every group inside it at any depth.
-fn admin_reach(copy: &Snapshot, nested: &Nested) -> Vec<(&'static str, HashSet<String>)> {
+fn admin_reach(groups: &Groups) -> Vec<(&'static str, HashSet<String>)> {
     let mut inside: HashMap<&str, Vec<&str>> = HashMap::new();
-    for (child, parents) in nested {
+    for (child, parents) in groups {
         for parent in parents {
-            inside.entry(parent).or_default().push(child);
+            inside.entry(parent).or_default().push(&child.dn_folded);
         }
     }
     ADMIN_GROUPS
         .iter()
         .filter_map(|name| {
-            let group = copy
-                .groups
+            let (group, _) = groups
                 .iter()
-                .find(|g| g.sam.eq_ignore_ascii_case(name))?;
+                .find(|(g, _)| g.sam.eq_ignore_ascii_case(name))?;
             let mut reached = HashSet::new();
             let mut next = vec![group.dn_folded.as_str()];
             while let Some(dn) = next.pop() {
@@ -288,29 +283,29 @@ fn admin_reach(copy: &Snapshot, nested: &Nested) -> Vec<(&'static str, HashSet<S
 }
 
 fn admin_groups(
-    copy: &Snapshot,
+    groups: &Groups,
     reach: &[(&'static str, HashSet<String>)],
     details: &Details,
 ) -> String {
-    let main = main_group(copy, details).map(|g| g.dn_folded.as_str());
+    let main = main_group(groups, details).map(|g| g.dn_folded.as_str());
     let names: Vec<&str> = reach
         .iter()
-        .filter(|(_, groups)| {
+        .filter(|(_, reached)| {
             details
                 .member_of
                 .iter()
                 .map(String::as_str)
                 .chain(main)
-                .any(|dn| groups.contains(dn))
+                .any(|dn| reached.contains(dn))
         })
         .map(|(name, _)| *name)
         .collect();
     names.join("; ")
 }
 
-fn main_group<'a>(copy: &'a Snapshot, details: &Details) -> Option<&'a Group> {
+fn main_group<'a>(groups: &'a Groups, details: &Details) -> Option<&'a Group> {
     let rid = details.main_group?;
-    copy.groups.iter().find(|g| g.rid == Some(rid))
+    groups.iter().map(|(g, _)| g).find(|g| g.rid == Some(rid))
 }
 
 fn sorted<K: Ord>(mut rows: Vec<(K, Value)>) -> Value {
@@ -374,59 +369,48 @@ fn encryption(details: &Details) -> String {
     }
 }
 
-fn service_accounts(
-    copy: &Snapshot,
-    folders: &Folders,
-    details: &HashMap<String, Details>,
-    now: i64,
-) -> Value {
+fn service_accounts(people: &[PersonDetails], now: i64) -> Value {
     static LOOKS_LIKE_ONE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)(^svc[-_.]|[-_.]svc$|service|sql|app|task|batch|job|runas)")
             .expect("a valid pattern")
     });
-    let none = Details::default();
-    let rows = copy
-        .people
-        .iter()
-        .filter(|p| folders.hold(&p.dn_folded))
-        .filter_map(|p| {
-            let details = details.get(&p.dn_folded).unwrap_or(&none);
-            let text = [
-                &p.sam,
-                &p.name,
-                p.display_name.as_deref().unwrap_or_default(),
-                p.description.as_deref().unwrap_or_default(),
-            ]
-            .join(" ");
-            let mut reasons = Vec::new();
-            if !details.service_names.is_empty() {
-                reasons.push("SPN");
-            }
-            if LOOKS_LIKE_ONE.is_match(&text) {
-                reasons.push("Naming Pattern");
-            }
-            if reasons.is_empty() {
-                return None;
-            }
-            if p.password_never_expires {
-                reasons.push("Password Never Expires");
-            }
-            let row = json!({
-                "Name": p.name,
-                "SamAccountName": p.sam,
-                "DisplayName": p.display_name,
-                "Enabled": p.enabled,
-                "LastLogonDate": date(p.last_logon),
-                "PasswordLastSet": date(p.password_set),
-                "PasswordAgeDays": p.password_set.map(|at| days_since(at, now)),
-                "SupportedEncryption": encryption(details),
-                "SpnCount": details.service_names.len(),
-                "DetectionReasons": reasons.join("; "),
-                "Spns": details.service_names.join("; "),
-                "DistinguishedName": p.dn,
-            });
-            Some((sort_key(&p.name), row))
+    let rows = people.iter().filter_map(|(p, details)| {
+        let text = [
+            &p.sam,
+            &p.name,
+            p.display_name.as_deref().unwrap_or_default(),
+            p.description.as_deref().unwrap_or_default(),
+        ]
+        .join(" ");
+        let mut reasons = Vec::new();
+        if !details.service_names.is_empty() {
+            reasons.push("SPN");
+        }
+        if LOOKS_LIKE_ONE.is_match(&text) {
+            reasons.push("Naming Pattern");
+        }
+        if reasons.is_empty() {
+            return None;
+        }
+        if p.password_never_expires {
+            reasons.push("Password Never Expires");
+        }
+        let row = json!({
+            "Name": p.name,
+            "SamAccountName": p.sam,
+            "DisplayName": p.display_name,
+            "Enabled": p.enabled,
+            "LastLogonDate": date(p.last_logon),
+            "PasswordLastSet": date(p.password_set),
+            "PasswordAgeDays": p.password_set.map(|at| days_since(at, now)),
+            "SupportedEncryption": encryption(details),
+            "SpnCount": details.service_names.len(),
+            "DetectionReasons": reasons.join("; "),
+            "Spns": details.service_names.join("; "),
+            "DistinguishedName": p.dn,
         });
+        Some((sort_key(&p.name), row))
+    });
     sorted(rows.collect())
 }
 
@@ -507,34 +491,33 @@ fn protected(accounts: &[Account]) -> Value {
 }
 
 /// Disabled people and the security groups they are still in.
-fn in_groups(copy: &Snapshot, people: &[PersonDetails]) -> Value {
-    let by_dn: HashMap<&str, &Group> = copy
-        .groups
+fn in_groups(groups: &Groups, people: &[PersonDetails]) -> Value {
+    let by_dn: HashMap<&str, &Group> = groups
         .iter()
-        .map(|g| (g.dn_folded.as_str(), g))
+        .map(|(g, _)| (g.dn_folded.as_str(), g))
         .collect();
     let rows = people.iter().filter_map(|(p, details)| {
-        let mut groups: Vec<&str> = details
+        let mut names: Vec<&str> = details
             .member_of
             .iter()
             .filter_map(|dn| by_dn.get(dn.as_str()).copied())
-            .chain(main_group(copy, details))
+            .chain(main_group(groups, details))
             .filter(|g| g.category() == "Security" && !g.name.eq_ignore_ascii_case("Domain Users"))
             .map(|g| g.name.as_str())
             .collect();
-        if groups.is_empty() {
+        if names.is_empty() {
             return None;
         }
-        groups.sort_by_cached_key(|name| sort_key(name));
+        names.sort_by_cached_key(|name| sort_key(name));
         let row = json!({
             "Name": p.name,
             "SamAccountName": p.sam,
             "DisplayName": p.display_name,
-            "SecurityGroupCount": groups.len(),
-            "SecurityGroups": groups.join("; "),
+            "SecurityGroupCount": names.len(),
+            "SecurityGroups": names.join("; "),
             "DistinguishedName": p.dn,
         });
-        Some(((std::cmp::Reverse(groups.len()), sort_key(&p.name)), row))
+        Some(((std::cmp::Reverse(names.len()), sort_key(&p.name)), row))
     });
     sorted(rows.collect())
 }
@@ -688,26 +671,24 @@ fn build_of(version: &str) -> u32 {
 }
 
 /// Groups that hold other groups, deepest first. Only groups in scope count.
-fn nesting(copy: &Snapshot, folders: &Folders, nested: &Nested) -> Value {
-    let groups: HashMap<&str, &Group> = copy
-        .groups
+fn nesting(all: &Groups, folders: &Folders) -> Value {
+    // In a fixed order, so groups in a loop get the same depth every time.
+    let groups: BTreeMap<&str, (&Group, &Vec<String>)> = all
         .iter()
-        .filter(|g| folders.hold(&g.dn_folded))
-        .map(|g| (g.dn_folded.as_str(), g))
+        .filter(|(g, _)| folders.hold(&g.dn_folded))
+        .map(|(g, parents)| (g.dn_folded.as_str(), (g, parents)))
         .collect();
     let mut inside: HashMap<&str, Vec<&str>> = HashMap::new();
-    for (child, parents) in nested {
-        if groups.contains_key(child.as_str()) {
-            for parent in parents {
-                inside.entry(parent).or_default().push(child);
-            }
+    for (child, (_, parents)) in &groups {
+        for parent in *parents {
+            inside.entry(parent).or_default().push(child);
         }
     }
     let mut depths = HashMap::new();
-    let rows = groups.iter().filter_map(|(dn, group)| {
+    let rows = groups.iter().filter_map(|(dn, (group, _))| {
         let children = inside.get(dn)?;
         let depth = depth_of(dn, &inside, &mut depths, &mut HashSet::new());
-        let mut names: Vec<&str> = children.iter().map(|c| groups[c].name.as_str()).collect();
+        let mut names: Vec<&str> = children.iter().map(|c| groups[c].0.name.as_str()).collect();
         names.sort_by_cached_key(|name| sort_key(name));
         let row = json!({
             "Name": group.name,
@@ -788,23 +769,13 @@ mod tests {
         fold(&format!("CN={name},OU=Groups,DC=lakeside,DC=example"))
     }
 
-    fn lakeside() -> Snapshot {
-        Snapshot {
-            groups: vec![
-                group("Domain Admins", 512),
-                group("Domain Users", 513),
-                group("Helpdesk leads", 1200),
-                group("Night shift", 1201),
-            ],
-            ..Snapshot::default()
-        }
-    }
-
     /// Night shift is in Helpdesk leads, which is in Domain Admins.
-    fn chain() -> Nested {
+    fn lakeside() -> Groups {
         vec![
-            (dn("Night shift"), vec![dn("Helpdesk leads")]),
-            (dn("Helpdesk leads"), vec![dn("Domain Admins")]),
+            (group("Domain Admins", 512), vec![]),
+            (group("Domain Users", 513), vec![]),
+            (group("Helpdesk leads", 1200), vec![dn("Domain Admins")]),
+            (group("Night shift", 1201), vec![dn("Helpdesk leads")]),
         ]
     }
 
@@ -814,15 +785,15 @@ mod tests {
 
     #[test]
     fn admin_rights_follow_nested_and_main_groups() {
-        let copy = lakeside();
-        let reach = admin_reach(&copy, &chain());
+        let groups = lakeside();
+        let reach = admin_reach(&groups);
         let of = |member_of: &[&str], main| {
             let details = Details {
                 member_of: member_of.iter().map(|g| dn(g)).collect(),
                 main_group: Some(main),
                 ..Details::default()
             };
-            admin_groups(&copy, &reach, &details)
+            admin_groups(&groups, &reach, &details)
         };
         assert_eq!(of(&["Night shift"], 513), "Domain Admins");
         assert_eq!(of(&[], 512), "Domain Admins");
@@ -830,18 +801,19 @@ mod tests {
     }
 
     #[test]
-    fn groups_in_a_circle_do_not_run_forever() {
-        let mut circle = chain();
-        circle.push((dn("Domain Admins"), vec![dn("Night shift")]));
-        let reach = admin_reach(&lakeside(), &circle);
-        assert_eq!(reach[0].1.len(), 3);
-        let found = nesting(&lakeside(), &everywhere(), &circle);
+    fn groups_in_a_circle_come_out_the_same_every_time() {
+        let mut circle = lakeside();
+        circle[0].1.push(dn("Night shift"));
+        assert_eq!(admin_reach(&circle)[0].1.len(), 3);
+        let found = nesting(&circle, &everywhere());
         assert_eq!(found.as_array().unwrap().len(), 3);
+        circle.reverse();
+        assert_eq!(nesting(&circle, &everywhere()), found);
     }
 
     #[test]
     fn nesting_counts_the_longest_chain() {
-        let found = nesting(&lakeside(), &everywhere(), &chain());
+        let found = nesting(&lakeside(), &everywhere());
         assert_eq!(found[0]["Name"], "Domain Admins");
         assert_eq!(found[0]["NestingDepth"], 3);
         assert_eq!(found[1]["NestedGroups"], "Night shift");
@@ -883,19 +855,18 @@ mod tests {
 
     #[test]
     fn service_accounts_are_found_by_name_and_by_service_name() {
-        let copy = Snapshot {
-            people: vec![person("svc-backup"), person("Ari"), person("Print owner")],
-            ..Snapshot::default()
+        let plain = |name| (person(name), Details::default());
+        let print = Details {
+            service_names: vec!["HTTP/print".to_string()],
+            encryption: Some(24),
+            ..Details::default()
         };
-        let details = HashMap::from([(
-            copy.people[2].dn_folded.clone(),
-            Details {
-                service_names: vec!["HTTP/print".to_string()],
-                encryption: Some(24),
-                ..Details::default()
-            },
-        )]);
-        let found = service_accounts(&copy, &everywhere(), &details, NOW);
+        let people = [
+            plain("svc-backup"),
+            plain("Ari"),
+            (person("Print owner"), print),
+        ];
+        let found = service_accounts(&people, NOW);
         assert_eq!(found[0]["Name"], "Print owner");
         assert_eq!(found[0]["SupportedEncryption"], "AES128_HMAC; AES256_HMAC");
         assert_eq!(found[1]["DetectionReasons"], "Naming Pattern");

@@ -182,7 +182,7 @@ pub async fn get_groups(
     )?;
     let ask = Ask::from(&params);
     answer_or(
-        text(&params, "server"),
+        params.clone(),
         move |copy| Some(answers::groups(copy, &ask)),
         move || executor::execute_ps_script(&get_groups_script(), &params),
     )
@@ -221,7 +221,7 @@ pub async fn get_group_member_counts(
     let params = json!({ "server": srv, "groupDns": group_dns });
     let asked = params.clone();
     answer_or(
-        text(&params, "server"),
+        params.clone(),
         move |copy| Some(answers::member_counts(copy, &asked)),
         move || executor::execute_ps_script(&get_group_member_counts_script(), &params),
     )

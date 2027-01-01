@@ -231,7 +231,7 @@ pub async fn get_dashboard_stats(
     let params = scoped_params(&server, ou_scopes)?;
     let folders = Folders::from(&params);
     answer_or(
-        text(&params, "server"),
+        params.clone(),
         move |copy| Some(answers::overview(copy, &folders, now())),
         move || executor::execute_ps_script(DASHBOARD_STATS_SCRIPT, &params),
     )
@@ -267,7 +267,7 @@ pub async fn get_computer_os_breakdown(
     let params = scoped_params(&server, ou_scopes)?;
     let folders = Folders::from(&params);
     answer_or(
-        text(&params, "server"),
+        params.clone(),
         move |copy| Some(answers::systems(copy, &folders)),
         move || executor::execute_ps_script(COMPUTER_OS_BREAKDOWN_SCRIPT, &params),
     )
