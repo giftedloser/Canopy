@@ -4,13 +4,14 @@
 //! Lists and counts are answered from it. Opening one record and every change
 //! still go to AD.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::ldap::{escape, Ldap, Row, Scope};
 use super::model::*;
+use super::text::fold;
 
 /// How old the copy may get before it is read again.
 const REREAD_AFTER: Duration = Duration::from_secs(3 * 60);
@@ -28,6 +29,8 @@ pub struct Snapshot {
     pub people: Vec<Person>,
     pub computers: Vec<Computer>,
     pub groups: Vec<Group>,
+    /// Every folder people, computers and groups can be in, folded.
+    pub folders: HashSet<String>,
     /// Milliseconds since 1970.
     pub read_at: i64,
 }
@@ -37,6 +40,7 @@ impl Snapshot {
         self.people == other.people
             && self.computers == other.computers
             && self.groups == other.groups
+            && self.folders == other.folders
     }
 }
 
@@ -423,6 +427,15 @@ fn load(server: &str) -> Result<Snapshot, String> {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64);
 
+    let mut folders = HashSet::from([fold(&base)]);
+    ldap.search(
+        &base,
+        Scope::Subtree,
+        "(|(objectCategory=organizationalUnit)(objectCategory=container))",
+        &["distinguishedName"],
+        |row| folders.extend(row.text("distinguishedName").map(|dn| fold(&dn))),
+    )?;
+
     let gone = |_| "A read stopped unexpectedly".to_string();
     let (people, computers, groups) = thread::scope(|scope| {
         let computers = scope.spawn(|| {
@@ -452,12 +465,19 @@ fn load(server: &str) -> Result<Snapshot, String> {
         ))
     })?;
 
+    // Built-in folders are not OUs, but people and groups can be in them.
+    let places = people.iter().map(|p| &p.dn_folded);
+    let places = places.chain(computers.iter().map(|c| &c.dn_folded));
+    let places = places.chain(groups.iter().map(|g| &g.dn_folded));
+    folders.extend(places.map(|dn| folder(dn).to_string()));
+
     Ok(Snapshot {
         server: server.to_string(),
         base,
         people,
         computers,
         groups,
+        folders,
         read_at,
     })
 }

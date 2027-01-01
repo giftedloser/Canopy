@@ -39,7 +39,7 @@ fn rows(value: &Value) -> Vec<Value> {
 
 /// Counts rows only one side has, fields that differ, and rows out of order.
 fn compare(what: &str, old: &[Value], new: &[Value], key: &str) -> usize {
-    let id = |row: &Value| row[key].as_str().unwrap_or_default().to_lowercase();
+    let id = |row: &Value| row[key].as_str().unwrap_or_default().to_string();
     let by_id: HashMap<String, &Value> = new.iter().map(|r| (id(r), r)).collect();
     let mut differ: BTreeMap<String, usize> = BTreeMap::new();
     let mut only_old = 0;
@@ -303,6 +303,50 @@ fn explain_differences(old: &[Value], new: &[Value]) {
     if !days.is_empty() {
         println!("    password age, days apart and how many: {days:?}");
     }
+}
+
+/// A folder that is gone must be an error, never an empty list.
+#[test]
+#[ignore = "needs a real domain"]
+fn live_missing_folder_is_an_error() {
+    let copy = start();
+    let ask = |more: Value| {
+        let mut params = json!({ "server": copy.server });
+        for (key, value) in more.as_object().into_iter().flatten() {
+            params[key.as_str()] = value.clone();
+        }
+        timed("one question", || {
+            tauri::async_runtime::block_on(super::answer_or(
+                params,
+                |_| Some(json!("memory")),
+                || Ok("script".to_string()),
+            ))
+        })
+    };
+    for group in &copy.groups {
+        let place = json!({ "ouDn": super::model::folder(&group.dn) });
+        assert!(super::unknown_folder(&copy, &place).is_none());
+    }
+    let gone = format!("OU=canopy-not-there,{}", copy.base);
+    let there = super::model::folder(&copy.people[0].dn).to_string();
+    let error = ask(json!({ "ouScopes": [there, gone] })).expect_err("is gone");
+    assert!(error.contains("Remove it in Settings"));
+    assert_eq!(ask(json!({ "ouScopes": [there] })).unwrap(), "\"memory\"");
+    assert_eq!(ask(json!({ "ouDn": there })).unwrap(), "\"memory\"");
+    assert_eq!(ask(json!({ "ouDn": gone })).unwrap(), "script");
+
+    let scope = Folders::from(&json!({ "ouScopes": [gone] }));
+    for id in [
+        "privileged_accounts",
+        "service_accounts",
+        "group_nesting_depth",
+    ] {
+        assert!(
+            super::reports::run(&copy, id, &scope, now()).is_none(),
+            "{id}"
+        );
+    }
+    println!("missing folder: ok, {} folders known", copy.folders.len());
 }
 
 /// Every report again with Settings limited to two folders.

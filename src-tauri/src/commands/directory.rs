@@ -48,7 +48,7 @@ pub async fn get_ou_contents(server: String, ou_dn: String) -> Result<String, St
     });
     let dn = text(&params, "ouDn");
     answer_or(
-        text(&params, "server"),
+        params.clone(),
         move |copy| Some(answers::folder_contents(copy, &dn)),
         move || executor::execute_ps_script(GET_OU_CONTENTS_SCRIPT, &params),
     )

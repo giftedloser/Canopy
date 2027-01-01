@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use crate::directory::{answer_or, answers::Folders, now, reports};
-use crate::powershell::{executor, params::text, sanitizer};
+use crate::powershell::{executor, sanitizer};
 
 /// Shared by every report. Reads `$params.server` and `$params.ouScopes`.
 /// With OU scopes, each getter searches every scope and removes duplicates;
@@ -885,7 +885,7 @@ pub async fn run_report(
         .ok_or_else(|| format!("Unknown report type: {}", report_type))?;
     let folders = Folders::from(&params);
     answer_or(
-        text(&params, "server"),
+        params.clone(),
         move |copy| reports::run(copy, &report_type, &folders, now()),
         move || executor::execute_ps_report(&script, &params),
     )

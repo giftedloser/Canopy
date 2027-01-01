@@ -4,7 +4,7 @@ import { GroupInspector, groupAccount } from "@/components/groups/group-inspecto
 import { DataTable, Pager, type Column } from "@/components/shared/data-table";
 import { ExportButton } from "@/components/shared/export-button";
 import { PageHead, SplitPage } from "@/components/shared/page";
-import { EmptyState, ErrorState } from "@/components/shared/states";
+import { EmptyState, ErrorState, RefreshFailed } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/field";
 import { useGroupMemberCounts, useGroups } from "@/hooks/use-ad-groups";
@@ -76,6 +76,7 @@ export default function GroupsPage() {
         </Button>
       </PageHead>
       <SearchField value={list.search} onChange={list.setSearch} label="Search groups" placeholder="Name or description" className="mb-4 max-w-md" />
+      <RefreshFailed query={groups} />
       {groups.error && !groups.data ? (
         <ErrorState title="Could not load the groups" error={groups.error} onRetry={groups.refetch} />
       ) : (

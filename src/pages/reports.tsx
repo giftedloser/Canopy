@@ -6,7 +6,7 @@ import { ComputerInspector } from "@/components/computers/computer-inspector";
 import { GroupInspector } from "@/components/groups/group-inspector";
 import { DataTable, Pager, type Column, type Sort } from "@/components/shared/data-table";
 import { ExportButton } from "@/components/shared/export-button";
-import { EmptyState, ErrorState } from "@/components/shared/states";
+import { EmptyState, ErrorState, RefreshFailed } from "@/components/shared/states";
 import { UserInspector } from "@/components/users/user-detail-sheet";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/field";
@@ -148,7 +148,8 @@ function Catalogue({ current, onOpen }: { current: string; onOpen: (id: string) 
 }
 
 function ReportView({ report }: { report: ReportDef }) {
-  const { data, error, isPending, refetch, dataUpdatedAt } = useReport(report.id);
+  const query = useReport(report.id);
+  const { data, error, isPending, refetch, dataUpdatedAt } = query;
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>();
   const [page, setPage] = useState(1);
@@ -205,6 +206,7 @@ function ReportView({ report }: { report: ReportDef }) {
             <ExportButton name={`canopy-${report.id.replace(/_/g, "-")}`} disabled={!rows.length} load={async () => rows} />
           </div>
         </div>
+        <RefreshFailed query={query} />
         {data && data.length > 0 && (
           <div className="flex items-center gap-4 pb-3">
             <SearchField

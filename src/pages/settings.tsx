@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, SearchField, Switch, TextField } from "@/components/ui/field";
 import { useOuTree } from "@/hooks/use-ad-directory";
 import { disableLaunchAtStartup, enableLaunchAtStartup, isLaunchAtStartupEnabled } from "@/lib/autostart";
-import { isWithin } from "@/lib/dn";
+import { isWithin, ownPath } from "@/lib/dn";
 import { formatErrorMessage } from "@/lib/feedback";
-import { filterTree, type OuTreeNode } from "@/lib/ou-tree";
+import { filterTree, missingFolders, type OuTreeNode } from "@/lib/ou-tree";
 import { readPref, WATCHED_GROUP_KEY, writePref } from "@/lib/prefs";
 import { getPreferredElevationUsername, setPreferredElevationUsername } from "@/lib/tauri-ad";
 import { WOODS, woodFor, type ThemeChoice } from "@/lib/theme";
@@ -159,7 +159,8 @@ function Folders() {
   const { enabledOus, scopeActive, setEnabledOus, setScopeActive } = useOuScopeStore();
   const [draft, setDraft] = useState(enabledOus);
   const [search, setSearch] = useState("");
-  const { tree, isPending, error, refetch } = useOuTree();
+  const { data, tree, isPending, error, refetch } = useOuTree();
+  const missing = useMemo(() => missingFolders(draft, data ?? []), [draft, data]);
   const shown = useMemo(() => filterTree(tree, search), [tree, search]);
   const changed = !sameSet(draft, enabledOus);
 
@@ -207,6 +208,22 @@ function Folders() {
                     Save
                   </Button>
                 </div>
+                {missing.length > 0 && (
+                  <div className="mt-3 rounded-lg bg-knot-soft px-5 py-4">
+                    <p className="font-semibold text-knot-ink">{missing.length === 1 ? "One folder is" : `${missing.length} folders are`} not in Active Directory anymore</p>
+                    <p className="mt-1">Lists and reports cannot load while a missing folder is picked. Remove it, then save. If it was renamed, pick the new name below.</p>
+                    <ul className="mt-2">
+                      {missing.map((dn) => (
+                        <li key={dn} className="flex items-center gap-3 py-1">
+                          <span className="min-w-0 flex-1 break-words">{ownPath(dn)}</span>
+                          <Button small aria-label={`Remove ${ownPath(dn)}`} onClick={() => setDraft(new Set([...draft].filter((other) => other !== dn)))}>
+                            Remove
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 <div className="mt-3 max-h-[420px] overflow-y-auto rounded-lg bg-sunken p-2">
                   <FolderTree
                     nodes={shown}

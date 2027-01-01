@@ -12,16 +12,24 @@ use super::text::{fold, holds, sort_key};
 pub const DAY: i64 = 86_400_000;
 
 /// The folders Settings limits Canopy to. Empty means the whole domain.
-pub struct Folders(Vec<String>);
+pub struct Folders {
+    /// As AD writes them.
+    pub names: Vec<String>,
+    folded: Vec<String>,
+}
 
 impl Folders {
     pub fn from(params: &Value) -> Self {
-        Self(texts(&params["ouScopes"]).map(fold).collect())
+        let names: Vec<String> = texts(&params["ouScopes"]).map(str::to_string).collect();
+        Self {
+            folded: names.iter().map(|name| fold(name)).collect(),
+            names,
+        }
     }
 
     pub fn hold(&self, dn_folded: &str) -> bool {
-        self.0.is_empty()
-            || self.0.iter().any(|folder| {
+        self.folded.is_empty()
+            || self.folded.iter().any(|folder| {
                 dn_folded.strip_suffix(folder.as_str()).is_some_and(|rest| {
                     rest.is_empty() || (rest.ends_with(',') && !rest.ends_with("\\,"))
                 })

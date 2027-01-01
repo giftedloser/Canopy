@@ -3,7 +3,7 @@ import { ComputerInspector, computerActions } from "@/components/computers/compu
 import { DataTable, Pager, type Column } from "@/components/shared/data-table";
 import { ExportButton } from "@/components/shared/export-button";
 import { PageHead, SplitPage } from "@/components/shared/page";
-import { EmptyState, ErrorState } from "@/components/shared/states";
+import { EmptyState, ErrorState, RefreshFailed } from "@/components/shared/states";
 import { SearchField } from "@/components/ui/field";
 import { StatusMark, statusOf, StatusText } from "@/components/ui/status";
 import { useActions } from "@/hooks/use-actions";
@@ -60,6 +60,7 @@ export default function ComputersPage() {
         <ExportButton name="canopy-computers" load={load} disabled={!computers.data?.total} />
       </PageHead>
       <SearchField value={list.search} onChange={list.setSearch} label="Search computers" placeholder="Name, description, system or IP address" className="mb-4 max-w-md" />
+      <RefreshFailed query={computers} />
       {computers.error && !computers.data ? (
         <ErrorState title="Could not load the computers" error={computers.error} onRetry={computers.refetch} />
       ) : (

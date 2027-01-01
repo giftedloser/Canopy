@@ -4,7 +4,7 @@ import { LockKeyholeOpen } from "lucide-react";
 import { Systems, WatchedGroup } from "@/components/dashboard/dashboard-overview";
 import { QuickDesk } from "@/components/home/quick-desk";
 import { DirectoryTrunk } from "@/components/rings/directory-trunk";
-import { ErrorState } from "@/components/shared/states";
+import { ErrorState, RefreshFailed } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
 import { StatusMark } from "@/components/ui/status";
 import { useActions } from "@/hooks/use-actions";
@@ -20,7 +20,8 @@ const LISTED = 6;
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { data: stats, error, refetch, dataUpdatedAt } = useDashboardStats();
+  const query = useDashboardStats();
+  const { data: stats, error, refetch, dataUpdatedAt } = query;
   const readAt = useReadAt() ?? dataUpdatedAt;
   const domain = useCredentialStore((s) => s.connectionInfo?.domainName);
   const [active, setActive] = useState<string | null>(null);
@@ -34,6 +35,7 @@ export default function Dashboard() {
             <Headline stats={stats} failed={!!error} />
             <div className="mt-8 max-w-[720px] max-[1080px]:mt-6">
               <QuickDesk />
+              <RefreshFailed query={query} className="mt-7" />
               {error && !stats ? (
                 <ErrorState className="mt-7" title="Could not read the directory" error={error} onRetry={refetch} />
               ) : (

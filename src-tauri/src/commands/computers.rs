@@ -163,7 +163,7 @@ pub async fn get_computers(
     )?;
     let ask = Ask::from(&params);
     answer_or(
-        text(&params, "server"),
+        params.clone(),
         move |copy| {
             Some(answers::computers(copy, &ask, |computers| {
                 let names: Vec<String> = computers

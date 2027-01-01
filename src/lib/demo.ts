@@ -275,6 +275,8 @@ export async function demo<T>(cmd: string, args: Record<string, any> = {}): Prom
   await new Promise((r) => setTimeout(r, 120));
   const scopes = args.ouScopes ?? args.ou_scopes;
   if (cmd === "refresh_directory") return true as T;
+  const gone = ((scopes ?? []) as string[]).find((dn) => !ouTree().some((ou) => lower(ou.dn) === lower(dn)));
+  if (gone) throw `${gone} is not in Active Directory anymore. Remove it in Settings, under Folders to show.`;
   const result = ((): string => {
     switch (cmd) {
       case "test_connection":

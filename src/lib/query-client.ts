@@ -5,7 +5,6 @@ export const QUERY_STALE_TIMES = {
   detail: 60 * 1000,
   aggregate: 5 * 60 * 1000,
   reports: 5 * 60 * 1000,
-  directoryTree: 30 * 60 * 1000,
   directoryContents: 5 * 60 * 1000,
 } as const;
 
