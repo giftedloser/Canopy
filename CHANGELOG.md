@@ -28,6 +28,7 @@ A new look and rebuilt screens. Everything 1.1.0 could do is still here, and sav
 ### Fixed
 - Sorting users or computers by status no longer fails
 - Group type and scope show as words instead of numbers
+- The home screen counted passwords running out in 14 days but opened a 7 day report. Both now use 14 days
 - A failed home screen lookup shows an error instead of zero locked accounts
 - Names with a comma stay whole, and accented names in folder paths read correctly
 - Computers and groups can be removed from a group, not only people

@@ -152,6 +152,7 @@ export function UserInspector({ sam, onClose }: { sam: string; onClose: () => vo
               <Fact label="Employee no." value={(user.EmployeeNumber as string) ?? null} copy={user.EmployeeNumber as string} />
               <Fact label="Manager" value={managerName(user.Manager)} />
               <Fact label="Office" value={(user.Office as string) ?? null} />
+              <Fact label="Address" value={loading ? undefined : [user.StreetAddress, user.City, user.State, user.PostalCode].filter(Boolean).join(", ") || null} />
               <Fact label="Company" value={(user.Company as string) ?? null} />
               <Fact label="Description" value={user.Description} />
             </Facts>
