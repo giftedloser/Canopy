@@ -250,11 +250,7 @@ fn live_reports_admins_match() {
 #[test]
 #[ignore = "needs a real domain"]
 fn live_reports_services_match() {
-    compare_reports(&[
-        "service_accounts",
-        "spn_accounts",
-        "old_password_active_users",
-    ]);
+    compare_reports(&["service_accounts", "old_password_active_users"]);
 }
 
 #[test]

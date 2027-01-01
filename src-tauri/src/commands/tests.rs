@@ -651,6 +651,83 @@ fn group_type_and_scope_are_text() {
     }
 }
 
+/// What each report asks AD for: its command, properties and whether it names a
+/// filter. A property a report does not use must not be read.
+#[cfg(windows)]
+#[test]
+fn reports_ask_only_for_what_they_show() {
+    let scope = "OU=Staff,DC=example,DC=com";
+    for report_type in reports::REPORT_TYPES {
+        let script = reports::report_script(report_type).unwrap();
+        let body = script.strip_prefix(reports::REPORT_HELPERS).unwrap();
+        for scopes in [json!([]), json!([scope])] {
+            let params = json!({ "server": "dc1", "ouScopes": scopes });
+            let (_, calls) = run_read(&script, &params);
+            assert!(!calls.is_empty(), "{report_type} read nothing");
+            for call in calls {
+                let whole_list = call.get("LDAPFilter").is_none();
+                for asked in call["Properties"].as_array().into_iter().flatten() {
+                    let name = ALL_PROPERTIES.iter().find(|name| text(name) == *asked);
+                    let name = name.unwrap_or_else(|| panic!("{report_type} asks for {asked}"));
+                    let uses = body.matches(name).count();
+                    assert!(uses > 1, "{report_type} reads {name} and does not use it");
+                    assert!(
+                        *name != "ServicePrincipalName"
+                            || (report_type == "service_accounts" && !whole_list),
+                        "{report_type} reads service names"
+                    );
+                }
+                // Only these need every record: one counts all computers, one
+                // follows nesting, and one names the groups of people in scope.
+                let needs_all = [
+                    "computer_os_breakdown",
+                    "group_nesting_depth",
+                    "disabled_accounts_in_groups",
+                ];
+                let command = call["command"].as_str().unwrap();
+                if command != "Get-ADGroupMember" && whole_list {
+                    assert!(needs_all.contains(&report_type), "{report_type} reads all");
+                }
+                let domain_wide = command == "Get-ADGroupMember"
+                    || (report_type == "disabled_accounts_in_groups" && command == "Get-ADGroup");
+                if scopes == json!([scope]) && !domain_wide {
+                    assert_eq!(call["SearchBase"], text(scope), "{report_type}");
+                } else {
+                    assert!(call.get("SearchBase").is_none(), "{report_type}");
+                }
+            }
+        }
+    }
+}
+
+/// Every property a report may name.
+#[cfg(windows)]
+const ALL_PROPERTIES: [&str; 23] = [
+    "DisplayName",
+    "EmailAddress",
+    "Department",
+    "Description",
+    "LastLogonDate",
+    "LockedOut",
+    "WhenChanged",
+    "WhenCreated",
+    "PasswordLastSet",
+    "PasswordNeverExpires",
+    "msDS-UserPasswordExpiryTimeComputed",
+    "OperatingSystem",
+    "OperatingSystemVersion",
+    "Members",
+    "MemberOf",
+    "PrimaryGroup",
+    "ServicePrincipalName",
+    "msDS-SupportedEncryptionTypes",
+    "TrustedForDelegation",
+    "TrustedToAuthForDelegation",
+    "msDS-AllowedToDelegateTo",
+    "SIDHistory",
+    "adminCount",
+];
+
 /// A failed user lookup must fail the dashboard. It used to report zero locked
 /// accounts, which reads as all clear.
 #[cfg(windows)]

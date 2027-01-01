@@ -28,13 +28,30 @@ impl Folders {
     }
 
     pub fn hold(&self, dn_folded: &str) -> bool {
-        self.folded.is_empty()
-            || self.folded.iter().any(|folder| {
-                dn_folded.strip_suffix(folder.as_str()).is_some_and(|rest| {
-                    rest.is_empty() || (rest.ends_with(',') && !rest.ends_with("\\,"))
-                })
-            })
+        self.folded.is_empty() || self.folded.iter().any(|folder| within(dn_folded, folder))
     }
+
+    /// Where to search so that everything in scope is found once: the picked
+    /// folders without those inside another one, or the whole domain.
+    pub fn bases<'a>(&'a self, domain: &'a str) -> Vec<&'a str> {
+        if self.names.is_empty() {
+            return vec![domain];
+        }
+        let covered = |i: usize| {
+            self.folded.iter().enumerate().any(|(j, other)| {
+                let same = self.folded[i] == *other;
+                j != i && within(&self.folded[i], other) && (!same || j < i)
+            })
+        };
+        let kept = self.names.iter().enumerate().filter(|(i, _)| !covered(*i));
+        kept.map(|(_, name)| name.as_str()).collect()
+    }
+}
+
+/// Whether a folded DN is a folder or anything below it.
+fn within(dn: &str, folder: &str) -> bool {
+    dn.strip_suffix(folder)
+        .is_some_and(|rest| rest.is_empty() || (rest.ends_with(',') && !rest.ends_with("\\,")))
 }
 
 fn texts(value: &Value) -> impl Iterator<Item = &str> {
@@ -832,7 +849,26 @@ mod tests {
         assert_eq!(names(&list("no_email")), ["Dee Oak"]);
         assert_eq!(names(&list("empty_groups")), ["Empty"]);
         assert_eq!(names(&list("large_groups")), ["Everyone here"]);
-        assert!(report(&copy, "spn_accounts", &all, NOW).is_none());
+        assert!(report(&copy, "service_accounts", &all, NOW).is_none());
+    }
+
+    #[test]
+    fn a_scope_is_searched_once_even_when_folders_overlap() {
+        let bases = |scopes: &[&str]| {
+            let folders = Folders::from(&json!({ "ouScopes": scopes }));
+            let bases = folders.bases("DC=lakeside,DC=example");
+            bases.into_iter().map(str::to_string).collect::<Vec<_>>()
+        };
+        let (staff, sales) = (
+            "OU=Staff,DC=lakeside,DC=example",
+            "OU=Sales,OU=Staff,DC=lakeside,DC=example",
+        );
+        let other = "OU=Old\\,OU=Staff,DC=lakeside,DC=example";
+        assert_eq!(bases(&[]), ["DC=lakeside,DC=example"]);
+        assert_eq!(bases(&[sales]), [sales]);
+        assert_eq!(bases(&[sales, staff]), [staff]);
+        assert_eq!(bases(&[staff, &staff.to_lowercase()]), [staff]);
+        assert_eq!(bases(&[staff, other]), [staff, other]);
     }
 
     #[test]

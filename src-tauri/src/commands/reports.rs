@@ -9,8 +9,12 @@ use crate::powershell::{executor, sanitizer};
 pub(crate) const REPORT_HELPERS: &str = r#"$ErrorActionPreference = 'Stop'
 $s = [string]$params.server
 $ouScopes = @($params.ouScopes)
-$userReportProperties = @('DisplayName','EmailAddress','LastLogonDate','WhenChanged','PasswordLastSet','PasswordNeverExpires','msDS-UserPasswordExpiryTimeComputed','WhenCreated','Department','Enabled','LockedOut','Description','DistinguishedName','ServicePrincipalName','msDS-SupportedEncryptionTypes','TrustedForDelegation','TrustedToAuthForDelegation','msDS-AllowedToDelegateTo','SIDHistory','adminCount')
-$computerReportProperties = @('OperatingSystem','OperatingSystemVersion','DistinguishedName','LastLogonDate','Enabled','TrustedForDelegation','TrustedToAuthForDelegation','msDS-AllowedToDelegateTo','ServicePrincipalName','SIDHistory','adminCount')
+
+# Tests for LDAP filters. They only leave out what a report drops anyway.
+$isDisabled = '(userAccountControl:1.2.840.113556.1.4.803:=2)'
+$isEnabled = "(!$isDisabled)"
+$noLogon = '(!(lastLogonTimestamp=*))'
+function Get-FileTimeDaysAgo([int] $Days) { (Get-Date).AddDays(-$Days).ToFileTimeUtc() }
 
 function Write-JsonArray([object[]] $Items, [int] $Depth = 4) {
     if (-not $Items -or $Items.Count -eq 0) {
@@ -96,71 +100,53 @@ function Get-PrivilegedMembershipMap {
     return $membership
 }
 
-function Get-ReportUsers([string[]] $AdditionalProperties = @()) {
-    $props = @($userReportProperties) + @($AdditionalProperties)
+# Runs one AD search per OU scope, or one for the domain. Each report names the
+# properties it shows and, where it can, a filter for the accounts it lists.
+function Invoke-ReportSearch([string] $Command, [string[]] $Properties, [string] $LdapFilter) {
+    $ask = @{ Server = $s; Properties = $Properties }
+    if ($LdapFilter) {
+        $ask.LDAPFilter = $LdapFilter
+    } else {
+        $ask.Filter = '*'
+    }
+
     if ($ouScopes.Count -eq 0) {
-        return Get-ADUser -Filter * -Server $s -Properties $props
+        return & $Command @ask
     }
     $results = @()
     foreach ($base in $ouScopes) {
-        $results += Get-ADUser -Filter * -Server $s -SearchBase $base -SearchScope Subtree -Properties $props
+        $results += & $Command @ask -SearchBase $base -SearchScope Subtree
     }
     return @($results | Sort-Object DistinguishedName -Unique)
 }
 
-function Get-ReportComputers {
-    if ($ouScopes.Count -eq 0) {
-        return Get-ADComputer -Filter * -Server $s -Properties $computerReportProperties
-    }
-    $results = @()
-    foreach ($base in $ouScopes) {
-        $results += Get-ADComputer -Filter * -Server $s -SearchBase $base -SearchScope Subtree -Properties $computerReportProperties
-    }
-    return @($results | Sort-Object DistinguishedName -Unique)
+function Get-ReportUsers([string[]] $Properties, [string] $LdapFilter) {
+    Invoke-ReportSearch 'Get-ADUser' $Properties $LdapFilter
 }
 
-function Get-ReportGroups {
-    param(
-        [bool] $IncludeMembers = $false,
-        [object[]] $AdditionalProperties = @()
-    )
+function Get-ReportComputers([string[]] $Properties, [string] $LdapFilter) {
+    Invoke-ReportSearch 'Get-ADComputer' $Properties $LdapFilter
+}
 
-    $props = @('Description')
-    if ($IncludeMembers) {
-        $props += 'Members'
-    }
-
-    if ($AdditionalProperties) {
-        $props += @($AdditionalProperties)
-    }
-
-    $props = @($props | Where-Object { $_ } | Select-Object -Unique)
-
-    if ($ouScopes.Count -eq 0) {
-        return Get-ADGroup -Filter * -Server $s -Properties $props
-    }
-    $results = @()
-    foreach ($base in $ouScopes) {
-        $results += Get-ADGroup -Filter * -Server $s -SearchBase $base -SearchScope Subtree -Properties $props
-    }
-    return @($results | Sort-Object DistinguishedName -Unique)
+function Get-ReportGroups([string[]] $Properties, [string] $LdapFilter) {
+    Invoke-ReportSearch 'Get-ADGroup' $Properties $LdapFilter
 }
 "#;
 
-pub(crate) const LOCKED_ACCOUNTS_REPORT: &str = r#"$results = @(@(Get-ReportUsers) |
+pub(crate) const LOCKED_ACCOUNTS_REPORT: &str = r#"$results = @(@(Get-ReportUsers 'DisplayName','EmailAddress','LastLogonDate','LockedOut' '(lockoutTime>=1)') |
     Where-Object { $_.LockedOut } |
     Select-Object Name,SamAccountName,DisplayName,EmailAddress,LastLogonDate,DistinguishedName |
     Sort-Object Name)
 Write-JsonArray @($results) 4"#;
 
-pub(crate) const DISABLED_ACCOUNTS_REPORT: &str = r#"$results = @(@(Get-ReportUsers) |
+pub(crate) const DISABLED_ACCOUNTS_REPORT: &str = r#"$results = @(@(Get-ReportUsers 'DisplayName','EmailAddress','WhenChanged' $isDisabled) |
     Where-Object { -not $_.Enabled } |
     Select-Object Name,SamAccountName,DisplayName,EmailAddress,WhenChanged,DistinguishedName |
     Sort-Object Name)
 Write-JsonArray @($results) 4"#;
 
 pub(crate) const INACTIVE_USERS_REPORT: &str = r#"$cutoff = (Get-Date).AddDays(-90)
-$results = @(@(Get-ReportUsers) |
+$results = @(@(Get-ReportUsers 'DisplayName','EmailAddress','LastLogonDate' "(&$isEnabled(lastLogonTimestamp<=$(Get-FileTimeDaysAgo 90)))") |
     Where-Object { $_.Enabled -and $_.LastLogonDate -and ([datetime]$_.LastLogonDate) -lt $cutoff } |
     Select-Object Name,SamAccountName,DisplayName,EmailAddress,LastLogonDate,DistinguishedName |
     Sort-Object LastLogonDate, Name)
@@ -175,7 +161,7 @@ try {
     $policy = $null
 }
 
-$results = foreach ($user in @(Get-ReportUsers)) {
+$results = foreach ($user in @(Get-ReportUsers 'DisplayName','EmailAddress','PasswordLastSet','PasswordNeverExpires','msDS-UserPasswordExpiryTimeComputed' $isEnabled)) {
     if (-not $user.Enabled -or $user.PasswordNeverExpires) {
         continue
     }
@@ -217,37 +203,30 @@ $results = foreach ($user in @(Get-ReportUsers)) {
 $results = @($results | Sort-Object ExpiryDate, Name)
 Write-JsonArray @($results) 4"#;
 
-pub(crate) const NEVER_LOGGED_IN_REPORT: &str = r#"$results = @(@(Get-ReportUsers) |
+pub(crate) const NEVER_LOGGED_IN_REPORT: &str = r#"$results = @(@(Get-ReportUsers 'DisplayName','EmailAddress','LastLogonDate','WhenCreated' "(&$isEnabled(|$noLogon(lastLogonTimestamp<=0)))") |
     Where-Object { $_.Enabled -and -not $_.LastLogonDate } |
     Select-Object Name,SamAccountName,DisplayName,EmailAddress,WhenCreated,DistinguishedName |
     Sort-Object Name)
 Write-JsonArray @($results) 4"#;
 
-pub(crate) const NO_EMAIL_REPORT: &str = r#"$results = @(@(Get-ReportUsers) |
+pub(crate) const NO_EMAIL_REPORT: &str = r#"$results = @(@(Get-ReportUsers 'DisplayName','EmailAddress','Department' $isEnabled) |
     Where-Object { $_.Enabled -and [string]::IsNullOrWhiteSpace([string]$_.EmailAddress) } |
     Select-Object Name,SamAccountName,DisplayName,Department,DistinguishedName |
     Sort-Object Name)
 Write-JsonArray @($results) 4"#;
 
-pub(crate) const COMPUTER_OS_BREAKDOWN_REPORT: &str = r#"$results = @(@(Get-ReportComputers) |
+pub(crate) const COMPUTER_OS_BREAKDOWN_REPORT: &str = r#"$results = @(@(Get-ReportComputers 'OperatingSystem') |
     Group-Object OperatingSystem |
     Sort-Object Count -Descending |
     Select-Object @{Name='os';Expression={ if ([string]::IsNullOrWhiteSpace([string]$_.Name)) { 'Unknown' } else { [string]$_.Name } }}, Count)
 Write-JsonArray @($results) 3"#;
 
-pub(crate) const EMPTY_GROUPS_REPORT: &str = r#"if ($ouScopes.Count -gt 0) {
-    $results = @(@(Get-ReportGroups -IncludeMembers $true) |
-        Where-Object { @($_.Members).Count -eq 0 } |
-        Select-Object Name,SamAccountName,@{Name='GroupCategory';Expression={[string]$_.GroupCategory}},@{Name='GroupScope';Expression={[string]$_.GroupScope}},Description,DistinguishedName |
-        Sort-Object Name)
-} else {
-    $results = @(@(Get-ADGroup -LDAPFilter '(!(member=*))' -Server $s -Properties Description) |
-        Select-Object Name,SamAccountName,@{Name='GroupCategory';Expression={[string]$_.GroupCategory}},@{Name='GroupScope';Expression={[string]$_.GroupScope}},Description,DistinguishedName |
-        Sort-Object Name)
-}
+pub(crate) const EMPTY_GROUPS_REPORT: &str = r#"$results = @(@(Get-ReportGroups 'Description' '(!(member=*))') |
+    Select-Object Name,SamAccountName,@{Name='GroupCategory';Expression={[string]$_.GroupCategory}},@{Name='GroupScope';Expression={[string]$_.GroupScope}},Description,DistinguishedName |
+    Sort-Object Name)
 Write-JsonArray @($results) 4"#;
 
-pub(crate) const LARGE_GROUPS_REPORT: &str = r#"$results = foreach ($group in @(Get-ReportGroups -IncludeMembers $true)) {
+pub(crate) const LARGE_GROUPS_REPORT: &str = r#"$results = foreach ($group in @(Get-ReportGroups 'Description','Members' '(member=*)')) {
     $memberCount = @($group.Members).Count
     if ($memberCount -lt 50) {
         continue
@@ -271,7 +250,7 @@ $results = @($results | Sort-Object -Property @(
 Write-JsonArray @($results) 4"#;
 
 pub(crate) const PRIVILEGED_ACCOUNTS_REPORT: &str = r#"$privilegedMembership = Get-PrivilegedMembershipMap
-$results = foreach ($user in @(Get-ReportUsers)) {
+$results = foreach ($user in @(Get-ReportUsers 'DisplayName','LastLogonDate' $isEnabled)) {
     $dn = [string]$user.DistinguishedName
     if (-not $user.Enabled -or [string]::IsNullOrWhiteSpace($dn) -or -not $privilegedMembership.ContainsKey($dn)) {
         continue
@@ -293,7 +272,7 @@ Write-JsonArray @($results) 5"#;
 
 pub(crate) const STALE_PRIVILEGED_ACCOUNTS_REPORT: &str = r#"$cutoff = (Get-Date).AddDays(-90)
 $privilegedMembership = Get-PrivilegedMembershipMap
-$results = foreach ($user in @(Get-ReportUsers)) {
+$results = foreach ($user in @(Get-ReportUsers 'DisplayName','LastLogonDate' "(&$isEnabled(|$noLogon(lastLogonTimestamp<=$(Get-FileTimeDaysAgo 90))))")) {
     $dn = [string]$user.DistinguishedName
     if (-not $user.Enabled -or [string]::IsNullOrWhiteSpace($dn) -or -not $privilegedMembership.ContainsKey($dn)) {
         continue
@@ -328,7 +307,11 @@ $results = @($results | Sort-Object LastLogonDate, Name)
 Write-JsonArray @($results) 5"#;
 
 pub(crate) const SERVICE_ACCOUNTS_REPORT: &str = r#"$pattern = '(?i)(^svc[-_.]|[-_.]svc$|service|sql|app|task|batch|job|runas)'
-$results = foreach ($user in @(Get-ReportUsers)) {
+# Every account the pattern can match, and a few more.
+$hints = foreach ($field in 'sAMAccountName','name','displayName','description') {
+    foreach ($word in 'svc','service','sql','app','task','batch','job','runas') { "($field=*$word*)" }
+}
+$results = foreach ($user in @(Get-ReportUsers 'DisplayName','Description','LastLogonDate','PasswordLastSet','PasswordNeverExpires','ServicePrincipalName','msDS-SupportedEncryptionTypes' "(|(servicePrincipalName=*)$(-join $hints))")) {
     $spns = @($user.ServicePrincipalName | Where-Object { $_ })
     $reasons = @()
     if ($spns.Count -gt 0) {
@@ -377,8 +360,9 @@ $results = @($results | Sort-Object Name)
 Write-JsonArray @($results) 6"#;
 
 pub(crate) const DELEGATION_ENABLED_REPORT: &str = r#"$results = @()
+$delegates = '(|(userAccountControl:1.2.840.113556.1.4.803:=524288)(userAccountControl:1.2.840.113556.1.4.803:=16777216)(msDS-AllowedToDelegateTo=*))'
 
-foreach ($user in @(Get-ReportUsers)) {
+foreach ($user in @(Get-ReportUsers 'TrustedForDelegation','TrustedToAuthForDelegation','msDS-AllowedToDelegateTo' $delegates)) {
     $allowedTo = @($user.'msDS-AllowedToDelegateTo' | Where-Object { $_ })
     if (-not $user.TrustedForDelegation -and -not $user.TrustedToAuthForDelegation -and $allowedTo.Count -eq 0) {
         continue
@@ -395,7 +379,7 @@ foreach ($user in @(Get-ReportUsers)) {
     }
 }
 
-foreach ($computer in @(Get-ReportComputers)) {
+foreach ($computer in @(Get-ReportComputers 'TrustedForDelegation','TrustedToAuthForDelegation','msDS-AllowedToDelegateTo' $delegates)) {
     $allowedTo = @($computer.'msDS-AllowedToDelegateTo' | Where-Object { $_ })
     if (-not $computer.TrustedForDelegation -and -not $computer.TrustedToAuthForDelegation -and $allowedTo.Count -eq 0) {
         continue
@@ -415,32 +399,9 @@ foreach ($computer in @(Get-ReportComputers)) {
 $results = @($results | Sort-Object DelegationType, Name)
 Write-JsonArray @($results) 5"#;
 
-pub(crate) const SPN_ACCOUNTS_REPORT: &str = r#"$results = foreach ($user in @(Get-ReportUsers)) {
-    $spns = @($user.ServicePrincipalName | Where-Object { $_ })
-    if ($spns.Count -eq 0) {
-        continue
-    }
-
-    [PSCustomObject]@{
-        Name = $user.Name
-        SamAccountName = $user.SamAccountName
-        DisplayName = $user.DisplayName
-        Enabled = [bool]$user.Enabled
-        LastLogonDate = $user.LastLogonDate
-        PasswordLastSet = $user.PasswordLastSet
-        SupportedEncryption = Convert-EncryptionTypes $user.'msDS-SupportedEncryptionTypes'
-        SpnCount = $spns.Count
-        Spns = Join-Values $spns
-        DistinguishedName = $user.DistinguishedName
-    }
-}
-
-$results = @($results | Sort-Object Name)
-Write-JsonArray @($results) 6"#;
-
 pub(crate) const SIDHISTORY_PRESENT_REPORT: &str = r#"$results = @()
 
-foreach ($user in @(Get-ReportUsers)) {
+foreach ($user in @(Get-ReportUsers 'SIDHistory' '(sIDHistory=*)')) {
     $sidHistory = @($user.SIDHistory | Where-Object { $_ })
     if ($sidHistory.Count -eq 0) {
         continue
@@ -456,7 +417,7 @@ foreach ($user in @(Get-ReportUsers)) {
     }
 }
 
-foreach ($computer in @(Get-ReportComputers)) {
+foreach ($computer in @(Get-ReportComputers 'SIDHistory' '(sIDHistory=*)')) {
     $sidHistory = @($computer.SIDHistory | Where-Object { $_ })
     if ($sidHistory.Count -eq 0) {
         continue
@@ -472,7 +433,7 @@ foreach ($computer in @(Get-ReportComputers)) {
     }
 }
 
-foreach ($group in @(Get-ReportGroups -AdditionalProperties @('SIDHistory','GroupCategory','GroupScope'))) {
+foreach ($group in @(Get-ReportGroups 'SIDHistory' '(sIDHistory=*)')) {
     $sidHistory = @($group.SIDHistory | Where-Object { $_ })
     if ($sidHistory.Count -eq 0) {
         continue
@@ -498,7 +459,7 @@ foreach ($group in @(Get-ADGroup -Filter * -Server $s)) {
     }
 }
 
-$results = foreach ($user in @(Get-ReportUsers @('MemberOf','PrimaryGroup')) | Where-Object { -not $_.Enabled }) {
+$results = foreach ($user in @(Get-ReportUsers 'DisplayName','MemberOf','PrimaryGroup' $isDisabled) | Where-Object { -not $_.Enabled }) {
     $groups = @(@($user.MemberOf) + @($user.PrimaryGroup) |
         Where-Object { $_ -and $securityGroups.ContainsKey([string]$_) } |
         ForEach-Object { $securityGroups[[string]$_] } |
@@ -526,7 +487,7 @@ Write-JsonArray @($results) 5"#;
 
 pub(crate) const ADMINCOUNT_ACCOUNTS_REPORT: &str = r#"$results = @()
 
-foreach ($user in @(Get-ReportUsers)) {
+foreach ($user in @(Get-ReportUsers 'adminCount' '(adminCount=1)')) {
     if ($user.adminCount -ne 1) {
         continue
     }
@@ -540,7 +501,7 @@ foreach ($user in @(Get-ReportUsers)) {
     }
 }
 
-foreach ($computer in @(Get-ReportComputers)) {
+foreach ($computer in @(Get-ReportComputers 'adminCount' '(adminCount=1)')) {
     if ($computer.adminCount -ne 1) {
         continue
     }
@@ -554,7 +515,7 @@ foreach ($computer in @(Get-ReportComputers)) {
     }
 }
 
-foreach ($group in @(Get-ReportGroups -AdditionalProperties @('adminCount','GroupCategory','GroupScope'))) {
+foreach ($group in @(Get-ReportGroups 'adminCount' '(adminCount=1)')) {
     if ($group.adminCount -ne 1) {
         continue
     }
@@ -574,7 +535,7 @@ Write-JsonArray @($results) 5"#;
 
 pub(crate) const OLD_PASSWORD_ACTIVE_USERS_REPORT: &str = r#"$recentLogonCutoff = (Get-Date).AddDays(-45)
 $passwordCutoff = (Get-Date).AddDays(-180)
-$results = foreach ($user in @(Get-ReportUsers)) {
+$results = foreach ($user in @(Get-ReportUsers 'DisplayName','LastLogonDate','PasswordLastSet' "(&$isEnabled(lastLogonTimestamp>=$(Get-FileTimeDaysAgo 46))(pwdLastSet<=$(Get-FileTimeDaysAgo 179)))")) {
     if (-not $user.Enabled -or -not $user.PasswordLastSet -or -not $user.LastLogonDate) {
         continue
     }
@@ -610,7 +571,7 @@ $results = @($results | Sort-Object -Property @(
 Write-JsonArray @($results) 5"#;
 
 pub(crate) const COMPUTERS_NOT_REPORTING_REPORT: &str = r#"$cutoff = (Get-Date).AddDays(-30)
-$results = foreach ($computer in @(Get-ReportComputers)) {
+$results = foreach ($computer in @(Get-ReportComputers 'OperatingSystem','LastLogonDate' "(&$isEnabled(|$noLogon(lastLogonTimestamp<=$(Get-FileTimeDaysAgo 30))))")) {
     if (-not $computer.Enabled) {
         continue
     }
@@ -705,7 +666,7 @@ function Get-OperatingSystemRisk([string] $os, [string] $version, [datetime] $to
 }
 
 $today = Get-Date
-$results = foreach ($computer in @(Get-ReportComputers)) {
+$results = foreach ($computer in @(Get-ReportComputers 'OperatingSystem','OperatingSystemVersion' "(&$isEnabled(operatingSystem=*))")) {
     if (-not $computer.Enabled) {
         continue
     }
@@ -728,7 +689,7 @@ $results = foreach ($computer in @(Get-ReportComputers)) {
 $results = @($results | Sort-Object Risk, OperatingSystem, Name)
 Write-JsonArray @($results) 5"#;
 
-pub(crate) const GROUP_NESTING_DEPTH_REPORT: &str = r#"$allGroups = @(Get-ReportGroups -IncludeMembers $true -AdditionalProperties @('GroupCategory','GroupScope'))
+pub(crate) const GROUP_NESTING_DEPTH_REPORT: &str = r#"$allGroups = @(Get-ReportGroups 'Members')
 $groupMap = @{}
 foreach ($group in $allGroups) {
     $groupMap[[string]$group.DistinguishedName] = $group
@@ -806,7 +767,7 @@ $results = @($results | Sort-Object -Property @(
 ))
 Write-JsonArray @($results) 6"#;
 
-pub(crate) const PASSWORD_NEVER_EXPIRES_REPORT: &str = r#"$results = @(@(Get-ReportUsers) |
+pub(crate) const PASSWORD_NEVER_EXPIRES_REPORT: &str = r#"$results = @(@(Get-ReportUsers 'DisplayName','EmailAddress','PasswordLastSet','PasswordNeverExpires' "(&$isEnabled(userAccountControl:1.2.840.113556.1.4.803:=65536))") |
     Where-Object { $_.Enabled -and $_.PasswordNeverExpires } |
     Select-Object Name,SamAccountName,DisplayName,EmailAddress,PasswordLastSet,DistinguishedName |
     Sort-Object Name)
@@ -827,7 +788,6 @@ fn report_body(report_type: &str) -> Option<&'static str> {
         "stale_privileged_accounts" => STALE_PRIVILEGED_ACCOUNTS_REPORT,
         "service_accounts" => SERVICE_ACCOUNTS_REPORT,
         "delegation_enabled" => DELEGATION_ENABLED_REPORT,
-        "spn_accounts" => SPN_ACCOUNTS_REPORT,
         "sidhistory_present" => SIDHISTORY_PRESENT_REPORT,
         "disabled_accounts_in_groups" => DISABLED_ACCOUNTS_IN_GROUPS_REPORT,
         "admincount_accounts" => ADMINCOUNT_ACCOUNTS_REPORT,
@@ -842,7 +802,7 @@ fn report_body(report_type: &str) -> Option<&'static str> {
 
 /// Every report type `run_report` accepts.
 #[cfg(test)]
-pub(crate) const REPORT_TYPES: [&str; 22] = [
+pub(crate) const REPORT_TYPES: [&str; 21] = [
     "locked_accounts",
     "disabled_accounts",
     "inactive_users",
@@ -856,7 +816,6 @@ pub(crate) const REPORT_TYPES: [&str; 22] = [
     "stale_privileged_accounts",
     "service_accounts",
     "delegation_enabled",
-    "spn_accounts",
     "sidhistory_present",
     "disabled_accounts_in_groups",
     "admincount_accounts",

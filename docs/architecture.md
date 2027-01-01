@@ -41,7 +41,7 @@ Primary backend responsibilities:
 The read path is optimized for low-friction access:
 
 1. The frontend calls a Tauri command with the selected domain controller context.
-2. The backend validates input shape. Lists, search, counts and most reports are answered from the copy in memory. Reports on service names, delegation, SID history and memberships read what they need from AD over LDAP each time (`directory/reports.rs`).
+2. The backend validates input shape. Lists, search, counts and most reports are answered from the copy in memory. Reports on service accounts, delegation, SID history and memberships read what they need from AD over LDAP each time (`directory/reports.rs`).
 3. If there is no copy and LDAP does not answer, the same values go to a fixed PowerShell script as one JSON object. Both ways return the same JSON.
 4. Opening a record always uses PowerShell. Reads share one session and reports that fall back have another, so a long report does not hold up a person.
 5. If a shared session fails, the backend falls back to an isolated one-shot run.
