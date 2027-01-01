@@ -673,6 +673,10 @@ fn dashboard_never_reports_zero_for_a_failure() {
     assert_eq!(stats["total_computers"], 1);
     assert_eq!(stats["locked_users"], 1);
     assert_eq!(stats["locked_accounts"][0]["SamAccountName"], "stubuser");
+    assert_eq!(
+        stats["folders"],
+        json!([{ "dn": "OU=Stub,DC=example,DC=com", "users": 1 }])
+    );
 }
 
 #[cfg(windows)]

@@ -124,6 +124,7 @@ $inactiveUsers = 0
 $neverLoggedIn = 0
 $passwordNeverExpires = 0
 $lockedAccounts = @()
+$folders = @{}
 
 $now = Get-Date
 $expiringCutoff = (Get-Date).AddDays(14)
@@ -133,6 +134,10 @@ $users = @(Get-DashboardUsers)
 $totalUsers = $users.Count
 
 foreach ($user in $users) {
+    # The folder is everything after the first comma that is not part of the name.
+    $folder = [regex]::Replace([string]$user.DistinguishedName, '^(?:\\.|[^,\\])*,', '')
+    $folders[$folder] = 1 + [int]$folders[$folder]
+
     if ($user.Enabled) {
         $enabledUsers++
 
@@ -197,6 +202,9 @@ $totalGroups = Get-CountOrNull { Get-DashboardGroupCount }
     never_logged_in = $neverLoggedIn
     password_never_expires = $passwordNeverExpires
     locked_accounts = @($lockedList)
+    folders = @($folders.GetEnumerator() |
+        Sort-Object -Property @{ Expression = { $_.Value }; Descending = $true }, @{ Expression = { $_.Key } } |
+        Select-Object -First 200 -Property @{Name='dn';Expression={[string]$_.Key}},@{Name='users';Expression={[int]$_.Value}})
 } | ConvertTo-Json -Depth 4
 "#;
 
