@@ -323,6 +323,10 @@ fn live_missing_folder_is_an_error() {
             ))
         })
     };
+    for group in &copy.groups {
+        let place = json!({ "ouDn": super::model::folder(&group.dn) });
+        assert!(super::unknown_folder(&copy, &place).is_none());
+    }
     let gone = format!("OU=canopy-not-there,{}", copy.base);
     let there = super::model::folder(&copy.people[0].dn).to_string();
     let error = ask(json!({ "ouScopes": [there, gone] })).expect_err("is gone");

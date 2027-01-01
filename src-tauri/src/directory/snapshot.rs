@@ -465,6 +465,12 @@ fn load(server: &str) -> Result<Snapshot, String> {
         ))
     })?;
 
+    // Built-in folders are not OUs, but people and groups can be in them.
+    let places = people.iter().map(|p| &p.dn_folded);
+    let places = places.chain(computers.iter().map(|c| &c.dn_folded));
+    let places = places.chain(groups.iter().map(|g| &g.dn_folded));
+    folders.extend(places.map(|dn| folder(dn).to_string()));
+
     Ok(Snapshot {
         server: server.to_string(),
         base,
