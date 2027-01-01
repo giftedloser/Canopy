@@ -29,9 +29,6 @@ fn deeper(copy: &Snapshot, id: &str, folders: &Folders, now: i64) -> Result<Opti
         "privileged_accounts" => privileged(&ask()?.privileged()?, None),
         "stale_privileged_accounts" => privileged(&ask()?.privileged()?, Some(now)),
         "service_accounts" => service_accounts(&ask()?.people("", &SERVICE_DETAILS)?, now),
-        "spn_accounts" => {
-            spn_accounts(&ask()?.people("(servicePrincipalName=*)", &SERVICE_DETAILS)?)
-        }
         "delegation_enabled" => delegation(&ask()?.delegating()?),
         "sidhistory_present" => sid_history(&ask()?.accounts("(sIDHistory=*)", &["sIDHistory"])?),
         "admincount_accounts" => protected(&ask()?.accounts("(adminCount=1)", &[])?),
@@ -123,26 +120,39 @@ impl<'a> Live<'a> {
     /// because a short answer would look like a clean one.
     fn search<T>(
         &self,
+        base: &str,
         filter: &str,
         attributes: &[&str],
         read: impl Fn(&Row<'_>) -> Result<T, String>,
     ) -> Result<Vec<T>, String> {
         let mut found = Vec::new();
         self.ldap
-            .search(&self.copy.base, Scope::Subtree, filter, attributes, |row| {
+            .search(base, Scope::Subtree, filter, attributes, |row| {
                 found.push(read(&row));
             })?;
         found.into_iter().collect()
     }
 
+    /// Searches only the folders picked in Settings.
+    fn search_in_scope<T>(
+        &self,
+        filter: &str,
+        attributes: &[&str],
+        read: impl Fn(&Row<'_>) -> Result<T, String>,
+    ) -> Result<Vec<T>, String> {
+        let mut found = Vec::new();
+        for base in self.folders.bases(&self.copy.base) {
+            found.extend(self.search(base, filter, attributes, &read)?);
+        }
+        Ok(found)
+    }
+
     fn people(&self, condition: &str, more: &[&str]) -> Result<Vec<PersonDetails>, String> {
         let attributes = [PERSON_ATTRIBUTES, more].concat();
         let filter = format!("(&{PEOPLE_FILTER}{condition})");
-        let mut found = self.search(&filter, &attributes, |row| {
+        self.search_in_scope(&filter, &attributes, |row| {
             Ok((Person::read(row), Details::read(row)?))
-        })?;
-        found.retain(|(p, _)| self.folders.hold(&p.dn_folded));
-        Ok(found)
+        })
     }
 
     fn accounts_of(
@@ -160,7 +170,7 @@ impl<'a> Live<'a> {
             "groupType",
         ];
         let filter = format!("(&{filter}{condition})");
-        let mut found = self.search(&filter, &[&base, more].concat(), |row| {
+        self.search_in_scope(&filter, &[&base, more].concat(), |row| {
             Ok(Account {
                 kind,
                 name: row.text("name").unwrap_or_default(),
@@ -173,9 +183,7 @@ impl<'a> Live<'a> {
                 },
                 details: Details::read(row)?,
             })
-        })?;
-        found.retain(|a| self.folders.hold(&fold(&a.dn)));
-        Ok(found)
+        })
     }
 
     fn accounts(&self, condition: &str, more: &[&str]) -> Result<Vec<Account>, String> {
@@ -196,6 +204,8 @@ impl<'a> Live<'a> {
         Ok(found)
     }
 
+    /// Every group in the domain. A person in scope can have admin rights
+    /// through groups that are not, so this never stops at the scope.
     fn groups(&self) -> Result<Groups, String> {
         let attributes = [
             "name",
@@ -205,7 +215,7 @@ impl<'a> Live<'a> {
             "objectSid",
             "memberOf",
         ];
-        self.search(GROUP_FILTER, &attributes, |row| {
+        self.search(&self.copy.base, GROUP_FILTER, &attributes, |row| {
             Ok((Group::read(row).0, Details::read(row)?.member_of))
         })
     }
@@ -410,25 +420,6 @@ fn service_accounts(people: &[PersonDetails], now: i64) -> Value {
             "DistinguishedName": p.dn,
         });
         Some((sort_key(&p.name), row))
-    });
-    sorted(rows.collect())
-}
-
-fn spn_accounts(people: &[PersonDetails]) -> Value {
-    let rows = people.iter().map(|(p, details)| {
-        let row = json!({
-            "Name": p.name,
-            "SamAccountName": p.sam,
-            "DisplayName": p.display_name,
-            "Enabled": p.enabled,
-            "LastLogonDate": date(p.last_logon),
-            "PasswordLastSet": date(p.password_set),
-            "SupportedEncryption": encryption(details),
-            "SpnCount": details.service_names.len(),
-            "Spns": details.service_names.join("; "),
-            "DistinguishedName": p.dn,
-        });
-        (sort_key(&p.name), row)
     });
     sorted(rows.collect())
 }

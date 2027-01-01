@@ -221,8 +221,7 @@ function report(type: string, scopes: unknown) {
     case "privileged_accounts":
     case "admincount_accounts": return userCols(u.filter((x) => privileged.has(x.DistinguishedName)), "LastLogonDate");
     case "stale_privileged_accounts": return [];
-    case "service_accounts":
-    case "spn_accounts": return userCols(u.filter((x) => !x.Department), "LastLogonDate");
+    case "service_accounts": return userCols(u.filter((x) => !x.Department), "LastLogonDate");
     case "old_password_active_users": return userCols(u.filter((x) => x.Enabled && daysSince(x.PasswordLastSet) > 80), "PasswordLastSet");
     case "disabled_accounts_in_groups": return userCols(u.filter((x) => !x.Enabled && memberOf(x.DistinguishedName).length > 0), "WhenChanged");
     case "computer_os_breakdown": return osBreakdown(c);

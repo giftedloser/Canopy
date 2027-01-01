@@ -36,7 +36,7 @@ The home screen draws your directory as a cut trunk. Each band is a real OU, and
 
 **Keep it clean**
 
-- Reports for security, people, computers and groups: privileged and unused admin accounts, delegation, SPNs, SID history, old passwords, computers past support, empty groups and more
+- Reports for security, people, computers and groups: privileged and unused admin accounts, delegation, SID history, old passwords, computers past support, empty groups and more
 - Run one report or all of them, and export the rows
 
 **Set it up once**

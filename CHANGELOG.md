@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.3.3] - 2027-01-01
+
+Canopy asks Active Directory for less.
+
+### Changed
+- Reports that read AD each time run only when someone opens or refreshes them, or makes a change in Canopy. One left open no longer runs again by itself
+- With OUs picked in Settings, those reports search only those OUs. Groups are still read from the whole domain, so nested admin rights are found
+- When LDAP is blocked, each PowerShell report reads only the fields it shows and, where it can, only the accounts it lists
+
+### Removed
+- The report on user accounts with SPNs. The service accounts report and the service names on a computer stay
+
 ## [1.3.2] - 2027-01-01
 
 ### Fixed

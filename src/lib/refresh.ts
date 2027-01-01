@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { isLiveReport } from "@/lib/reports";
 import type { DashboardStats } from "@/lib/types";
 import type { PagedResult } from "@/lib/utils";
 
@@ -13,8 +14,15 @@ export const AFTER = { user: USER, computer: COMPUTER, membership: MEMBERSHIP, g
 /** What can change when the copy Canopy holds in memory does. */
 const LISTS = new Set(["users-snapshot", "computers-snapshot", "groups", "groups-lookup", "group-member-counts", "dashboard-stats", "computer-os-breakdown", "ou-contents", "find", "report"]);
 
+/**
+ * Asks again for what is on screen after the copy changed. A report that reads
+ * AD is only marked as old: it runs when someone opens or refreshes it, or
+ * makes a change, and never by itself.
+ */
 export function refreshLists(client: QueryClient) {
-  void client.invalidateQueries({ predicate: (query) => LISTS.has(String(query.queryKey[0])) });
+  const live = ([root, id]: readonly unknown[]) => root === "report" && isLiveReport(id);
+  void client.invalidateQueries({ predicate: ({ queryKey }) => LISTS.has(String(queryKey[0])) && !live(queryKey) });
+  void client.invalidateQueries({ predicate: ({ queryKey }) => live(queryKey), refetchType: "none" });
 }
 
 export function refreshAfter(client: QueryClient, kind: keyof typeof AFTER) {

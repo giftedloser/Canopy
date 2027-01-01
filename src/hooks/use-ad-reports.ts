@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useScope } from "@/hooks/use-scope";
 import type { CsvRow } from "@/lib/csv";
 import { QUERY_STALE_TIMES } from "@/lib/query-client";
+import { isLiveReport } from "@/lib/reports";
 import * as ad from "@/lib/tauri-ad";
 import type { DashboardStats } from "@/lib/types";
 import { asList, parseAdJson, parseAdJsonArray } from "@/lib/utils";
@@ -27,6 +28,8 @@ export const reportQuery = (id: string, ouScopes?: string[]) => ({
   queryKey: ["report", id, ouScopes],
   queryFn: async () => parseAdJsonArray(await ad.runReport(id, ouScopes)) as CsvRow[],
   staleTime: QUERY_STALE_TIMES.reports,
+  // A report that reads AD does not run by itself when the network is back.
+  refetchOnReconnect: !isLiveReport(id),
 });
 
 export function useReport(id: string | null) {
