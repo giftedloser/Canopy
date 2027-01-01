@@ -34,6 +34,9 @@ A new look and rebuilt screens. Everything 1.1.0 could do is still here, and sav
 - Computers and groups can be removed from a group, not only people
 - The past support report reads the version format AD uses and has current end dates
 
+### Security
+- Updated serde_json to 1.0.158, which fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659
+
 ## [1.1.0] - 2026-12-06
 
 A visual pass so Canopy matches its loserlabs.dev art and the new logo. Features and behavior are unchanged.
