@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [1.3.0] - 2027-01-01
 
 Canopy is much faster. It reads people, computers and groups over LDAP when it connects and keeps them in memory until it closes.
 
