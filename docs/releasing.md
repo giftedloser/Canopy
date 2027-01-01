@@ -14,6 +14,7 @@
 ```bash
 cargo install cargo-about --version 0.9.3 --locked --features cli
 cargo check --manifest-path src-tauri/Cargo.toml
+npm run lint
 npm test
 npm run build
 npm run tauri:build

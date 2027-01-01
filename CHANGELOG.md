@@ -2,6 +2,37 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.2.0] - 2026-12-31
+
+A new look and rebuilt screens. Everything 1.1.0 could do is still here, and saved OU scope, admin username and theme carry over.
+
+### Added
+- The home screen draws the directory as tree rings. Each band is an OU, and a locked account is a red knot
+- Unlock buttons beside the locked accounts on the home screen, and a list of whose passwords run out next
+- A line at the top of each user that says whether anything on the account stops them signing in
+- Run all reports at once, with a row count beside each
+- Export to CSV from a folder in Directory
+- A theme picker, and an option to follow Windows
+- A demo build (`npm run demo:build`) that uses a made-up directory and never reaches a real one
+- Frontend tests and lint, both run in CI
+
+### Changed
+- New app icon, with small sizes drawn separately
+- The themes are now Birch, Walnut, Ebony and Pine. New installs open in Ebony
+- Fonts are Familjen Grotesk and Atkinson Hyperlegible Mono
+- Pages moved from a sidebar to the top bar
+- Quick unlock and quick reset are one search box on the home screen. It still reaches the whole domain, whatever the OU scope
+- The group watched on the home screen is a setting instead of a fixed name. Set it once in Settings after updating
+- The smallest window is 900 x 600
+
+### Fixed
+- Sorting users or computers by status no longer fails
+- Group type and scope show as words instead of numbers
+- A failed home screen lookup shows an error instead of zero locked accounts
+- Names with a comma stay whole, and accented names in folder paths read correctly
+- Computers and groups can be removed from a group, not only people
+- The past support report reads the version format AD uses and has current end dates
+
 ## [1.1.0] - 2026-12-06
 
 A visual pass so Canopy matches its loserlabs.dev art and the new logo. Features and behavior are unchanged.

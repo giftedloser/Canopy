@@ -147,11 +147,9 @@ export function DirectoryTrunk({
 
   const entries = useMemo(() => pickFolders(folders, locked), [folders, locked]);
   const trunk = useMemo<Trunk>(() => ({ cx: size / 2, cy: size / 2, radius: size * 0.468, seed: SEED }), [size]);
-  const layoutKey = entries.map((e) => `${e.key}=${e.count}`).join("|");
   const bands = useMemo(
     () => layoutBands(entries, trunk.radius, { core: trunk.radius * 0.075, gap: Math.max(3.4, size / 125), min: trunk.radius * 0.052 }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [layoutKey, trunk, size]
+    [entries, trunk, size]
   );
 
   const people = useMemo(() => locked.slice(0, MOST_KNOTS), [locked]);
@@ -159,9 +157,10 @@ export function DirectoryTrunk({
 
   // Everyone who has been locked since this page opened keeps their place, so
   // unlocking one person never moves the others.
-  const roster = useRef(new Map<string, LockedAccount>());
-  for (const user of people) roster.current.set(user.SamAccountName, user);
-  const rosterKey = [...roster.current.keys()].join("|");
+  const [roster, setRoster] = useState(() => new Map(people.map((u) => [u.SamAccountName, u])));
+  if (people.some((u) => roster.get(u.SamAccountName) !== u)) {
+    setRoster(new Map([...roster, ...people.map((u) => [u.SamAccountName, u] as const)]));
+  }
   const knotSize = (size / 560) * (people.length > 8 ? 9 : 12);
   const places = useMemo(() => {
     const bandOf = (user: LockedAccount): Band | undefined => {
@@ -169,14 +168,13 @@ export function DirectoryTrunk({
       return bands.find((b) => b.key.toLowerCase() === dn) ?? bands.find((b) => b.key === OTHER) ?? bands[bands.length - 1];
     };
     return placeKnots(
-      [...roster.current.values()].flatMap((user) => {
+      [...roster.values()].flatMap((user) => {
         const band = bandOf(user);
         return band ? [{ key: user.SamAccountName, inner: band.inner, outer: band.outer }] : [];
       }),
       knotSize
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bands, rosterKey, knotSize]);
+  }, [bands, roster, knotSize]);
 
   const knots: Array<Knot & { key: string; amount: number }> = [];
   for (const [key, amount] of strength) {
@@ -200,7 +198,7 @@ export function DirectoryTrunk({
 
   const current = entries.find((e) => e.key === hovered);
   const pointed = active ? knots.find((k) => k.key === active) : undefined;
-  const pointedUser = active ? roster.current.get(active) : undefined;
+  const pointedUser = active ? roster.get(active) : undefined;
   const spot = pointed && ringPoint(trunk, pointed.r, pointed.angle);
   const fine = Math.max(1, size / 560);
 
@@ -295,7 +293,7 @@ export function DirectoryTrunk({
         {spot && pointedUser && (
           <div
             className="rise pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-primary px-3 py-1.5 font-semibold text-on-primary"
-            style={{ left: `clamp(70px, ${spot.x + (frame.current!.clientWidth - size) / 2}px, calc(100% - 70px))`, top: spot.y - knotSize * 1.5 }}
+            style={{ left: `clamp(70px, ${spot.x}px, calc(100% - 70px))`, top: spot.y - knotSize * 1.5 }}
           >
             {userName(pointedUser)}
           </div>

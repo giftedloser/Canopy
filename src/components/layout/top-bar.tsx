@@ -92,8 +92,8 @@ export function TopBar({ onSearch, onRefresh, refreshing }: { onSearch: () => vo
             end={page.to === "/"}
             className={({ isActive }) =>
               cn(
-                "relative flex items-center gap-1.5 px-3 font-medium transition-colors duration-150 focus-visible:-outline-offset-4",
-                isActive ? "text-ink after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-ink" : "text-soft hover:text-ink"
+                "relative flex items-center gap-1.5 px-3 font-medium max-[1000px]:px-2 transition-colors duration-150 focus-visible:-outline-offset-4",
+                isActive ? "text-ink after:absolute after:inset-x-3 max-[1000px]:after:inset-x-2 after:-bottom-px after:h-0.5 after:bg-ink" : "text-soft hover:text-ink"
               )
             }
           >
@@ -126,6 +126,7 @@ export function TopBar({ onSearch, onRefresh, refreshing }: { onSearch: () => vo
 
       <Menu
         className="w-80"
+        gap={16}
         trigger={
           <button
             type="button"

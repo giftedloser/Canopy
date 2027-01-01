@@ -1,26 +1,27 @@
 import { useMemo } from "react";
 import { cn, dateFromAd } from "@/lib/utils";
-import { hash, ringPath, type Knot, type Trunk } from "@/lib/rings";
+import { hash, ringPath, ringPoint, type Knot, type Trunk } from "@/lib/rings";
 
 const SHADE = (t: number) => `color-mix(in oklab, var(--ring-in), var(--ring-out) ${Math.round(t * 100)}%)`;
 
-/** The Canopy mark: a cut trunk with one knot. */
-export function CanopyMark({ size = 28 }: { size?: number }) {
+// The same drawing as the app icon at 32 pixels: fewer, bolder rings.
+const MARK: Trunk = { cx: 512, cy: 512, radius: 456, seed: 2.2, wobble: 0.07 };
+const MARK_RINGS = [140, 262].map((r) => ({ r, d: ringPath(MARK, r) }));
+const MARK_BARK = ringPath(MARK, 419);
+const MARK_DOT = ringPoint(MARK, 268, 0.72);
+
+/** The Canopy mark: a cut trunk with one knot, in the colours of the current wood. */
+export function CanopyMark({ size = 30 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden className="shrink-0">
-      {MARK_RINGS.map((d, i) => (
-        <path key={i} d={d} fill="none" stroke="var(--ring-out)" strokeWidth={MARK.width} />
+    <svg width={size} height={size} viewBox="40 40 944 944" aria-hidden className="shrink-0">
+      <path d={MARK_BARK} fill="none" stroke="var(--ring-out)" strokeWidth={78} />
+      {MARK_RINGS.map(({ r, d }) => (
+        <path key={r} d={d} fill="none" stroke={SHADE(0.35 + (0.65 * r) / MARK.radius)} strokeWidth={62} />
       ))}
-      <circle cx={MARK.knot.x} cy={MARK.knot.y} r={MARK.knot.r} fill="var(--knot)" />
+      <circle cx={MARK_DOT.x} cy={MARK_DOT.y} r={112} fill="var(--knot)" stroke="var(--page)" strokeWidth={64} paintOrder="stroke" />
     </svg>
   );
 }
-
-const MARK_TRUNK: Trunk = { cx: 32, cy: 32, radius: 28, seed: 2.2, wobble: 0.06 };
-const MARK_KNOT: Knot = { r: 17.5, angle: 0.72, size: 8.4 };
-/** Shared with the icon and the GitHub art. */
-export const MARK = { width: 4.2, knot: { x: 46.2, y: 43, r: 5.2 }, trunk: MARK_TRUNK, bend: MARK_KNOT };
-export const MARK_RINGS = [27, 17.4, 7.6].map((r) => ringPath(MARK_TRUNK, r, [MARK_KNOT]));
 
 const SLICE = [44, 30, 16].map((r) => ringPath({ cx: 50, cy: 50, radius: 46, seed: 2.2, wobble: 0.06 }, r));
 const BIG_SLICE = Array.from({ length: 15 }, (_, i) => ringPath({ cx: 50, cy: 50, radius: 46, seed: 2.2, wobble: 0.06 }, 46 * ((i + 1) / 15 - (hash(`s${i}`) * 0.03))));
@@ -95,6 +96,8 @@ export function AgeRings({
     });
     return { paths, knot: at };
   }, [id, years, locked]);
+  // The same lines look heavy when the drawing is big.
+  const weight = size > 120 ? 0.5 : 1;
   const text =
     years === null ? undefined : years < 1 ? "Created in the last year" : `One bold ring for each year: ${years === 1 ? "1 year" : `${years} years`} old`;
 
@@ -108,8 +111,8 @@ export function AgeRings({
           d={ring.d}
           fill="none"
           stroke={off ? "var(--line-strong)" : SHADE(ring.t)}
-          strokeWidth={ring.last ? 3 : ring.year ? 2 : 0.75}
-          strokeDasharray={off && ring.last ? "7 6" : undefined}
+          strokeWidth={(ring.last ? 3 : ring.year ? 2 : 0.75) * weight}
+          strokeDasharray={off && ring.last ? weight < 1 ? "4 3.5" : "7 6" : undefined}
         />
       ))}
       {locked && (

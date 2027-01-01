@@ -19,7 +19,7 @@
         "resizable": true,
         "fullscreen": false,
         "decorations": false,
-        "backgroundColor": "#1B1613"
+        "backgroundColor": "#000000"
       }
     ],
     "security": {

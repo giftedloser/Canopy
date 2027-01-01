@@ -69,7 +69,7 @@ function Theme() {
       </div>
       <div className="mt-5">
         <Checkbox checked={theme === "system"} onChange={(on) => setTheme(on ? "system" : woodFor("system"))}>
-          Match Windows: Birch when it is light, Walnut when it is dark
+          Match Windows: Birch when it is light, Ebony when it is dark
         </Checkbox>
       </div>
     </section>

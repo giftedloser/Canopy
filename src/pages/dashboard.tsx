@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { StatusMark } from "@/components/ui/status";
 import { useActions } from "@/hooks/use-actions";
 import { useDashboardStats, useReport } from "@/hooks/use-ad-reports";
+import { readPref, WATCHED_GROUP_KEY } from "@/lib/prefs";
 import { userName, type DashboardStats, type LockedAccount } from "@/lib/types";
 import { cn, countWord, daysLeft, plural, relativeTime } from "@/lib/utils";
 import { useBusy } from "@/stores/action-store";
@@ -69,6 +70,14 @@ export default function Dashboard() {
               <> and <Link to="/groups" className="hover:text-ink hover:underline">{plural(stats.total_groups, "group")}</Link></>
             )}
             {domain && ` in ${domain}`}. Checked at {new Date(dataUpdatedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}.
+            {!readPref(WATCHED_GROUP_KEY).trim() && (
+              <>
+                {" "}
+                <Link to="/settings" className="font-medium text-accent hover:underline">
+                  Pick a group to watch here
+                </Link>
+              </>
+            )}
           </p>
         )}
       </div>

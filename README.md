@@ -1,62 +1,68 @@
-<a href="https://loserlabs.dev/canopy"><img src=".github/header.png" width="100%" alt="Canopy: Active Directory for help desks. TypeScript, Rust, Tauri, Windows." /></a>
+<a href="https://loserlabs.dev/canopy"><img src=".github/header.png" width="100%" alt="Canopy: Active Directory for the help desk. A cut tree trunk whose rings are folders, with three locked accounts as red knots." /></a>
 
 <p align="center">
-  <img alt="Status: stable" src="https://img.shields.io/badge/status-stable-2FB87A?style=flat-square&labelColor=0A0B0D">
-  <a href="https://github.com/giftedloser/Canopy/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/giftedloser/Canopy?style=flat-square&label=release&color=2FB87A&labelColor=0A0B0D"></a>
-  <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-2FB87A?style=flat-square&labelColor=0A0B0D">
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2FB87A?style=flat-square&labelColor=0A0B0D"></a>
-  <a href="https://loserlabs.dev/canopy"><img alt="loserlabs.dev/canopy" src="https://img.shields.io/badge/site-loserlabs.dev%2Fcanopy-2FB87A?style=flat-square&labelColor=0A0B0D"></a>
+  <img alt="Status: stable" src="https://img.shields.io/badge/status-stable-C3C9D0?style=flat-square&labelColor=000000">
+  <a href="https://github.com/giftedloser/Canopy/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/giftedloser/Canopy?style=flat-square&label=release&color=C3C9D0&labelColor=000000"></a>
+  <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-C3C9D0?style=flat-square&labelColor=000000">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-C3C9D0?style=flat-square&labelColor=000000"></a>
+  <a href="https://loserlabs.dev/canopy"><img alt="loserlabs.dev/canopy" src="https://img.shields.io/badge/site-loserlabs.dev%2Fcanopy-C3C9D0?style=flat-square&labelColor=000000"></a>
 </p>
 
-<p align="center"><img src="docs/images/dashboard.jpg" alt="Canopy dashboard: user, computer and group counts, locked-account alert, user status and operating system breakdown" width="900" /></p>
+<p align="center"><img src="docs/images/dashboard.jpg" alt="Canopy home: three locked accounts with Unlock buttons beside the directory drawn as tree rings" width="900" /></p>
 
 ## Why Canopy
 
-Help desk work in Active Directory means bouncing between dated consoles for basic tasks. Canopy is one fast Windows app for users, computers, groups, OU structure and on-demand security and hygiene reports, scoped to just the OUs you work in.
+Help desk work in Active Directory means bouncing between dated consoles for basic tasks. Canopy is one fast Windows app for users, computers, groups, folders (OUs) and reports, limited to just the OUs you work in.
 
-Reads use your Windows session. Writes ask for elevation every time.
+Reads use your Windows session. Every write asks for an admin account first.
+
+## The rings
+
+The home screen draws your directory as a cut trunk. Each band is a real OU, and a wider band holds more people. A locked account is a red knot, and the rings bend around it. Click a band to open that folder, or a knot to open that person.
 
 ## What it does
 
-### Work the directory fast
+**Fix tickets**
 
-- Browse users, computers and groups with search, filters, sorting and paging
-- Open detailed object views without leaving the main workflow
-- Scope the app to the OUs you work in
-- Jump anywhere with the command palette
+- Home lists who is locked out, with Unlock on each row, and a search box for the person on the phone
+- A user's panel says first whether anything on the account stops them signing in: locked, disabled, expired or password due
+- Reset passwords, unlock, enable, disable, move, create users and groups, and change group members
 
-### Stay on top of it
+**Find things**
 
-- Dashboard cards drill into the exact users, reports, groups or computers behind each number
-- Reports are grouped into security, identity, device and group sections
-- Reports cover locked accounts, privileged accounts, stale privileged accounts, service accounts, delegation, SPN exposure, SIDHistory, old passwords, stale computers, outdated OS versions, empty groups, large groups, nesting depth and more
-- Refresh pulls live directory state for the view you're on, without reloading everything
-- Launch at startup from Settings
+- Search, filter, sort and page through users, computers and groups, and export any list to CSV
+- Browse the OU tree and see what each folder holds
+- Ctrl K finds any person, computer, group or page
 
-### Feel native
+**Keep it clean**
 
-- A native desktop app built for daily admin work
-- Routes and charts load as you need them
-- Connection-scoped in-memory caching with bounded TTLs, so repeat views are fast without going stale
-- Keyboard-friendly navigation throughout
+- Reports for security, people, computers and groups: privileged and unused admin accounts, delegation, SPNs, SID history, old passwords, computers past support, empty groups and more
+- Run one report or all of them, and export the rows
+
+**Set it up once**
+
+- Limit Canopy to the OUs you work in
+- Save the admin username to fill in for writes. Passwords are never saved
+- Pick a group to keep an eye on from the home screen
+- Open at sign-in
 
 ## Screenshots
 
-| User details | Directory |
+| A person | A folder |
 | --- | --- |
-| <img src="docs/images/user-detail.jpg" alt="User detail sheet with identity, organization, contact and account fields" /> | <img src="docs/images/directory.jpg" alt="OU tree with the contents of the Sales OU" /> |
-| **Reports** | **A report** |
-| <img src="docs/images/reports.jpg" alt="Report catalog grouped into security, identity, device and group sections" /> | <img src="docs/images/report-open.jpg" alt="Locked accounts report with export to CSV" /> |
+| <img src="docs/images/user-detail.jpg" alt="User list with one person open: sign-in state, dates and contact details" /> | <img src="docs/images/directory.jpg" alt="OU tree with the people in the Support folder" /> |
+| **All reports** | **One report** |
+| <img src="docs/images/reports.jpg" alt="Every report run, with a row count beside each" /> | <img src="docs/images/report-open.jpg" alt="Computers running a version of Windows that is past support" /> |
 
-Screenshots use the built-in demo directory, a fictional company. Run `npm run dev` and open the app in a browser to try it.
+Four themes, each named for a wood: Birch, Walnut, Ebony and Pine. Ebony is the default, and Canopy can follow Windows instead.
+
+<p align="center"><img src="docs/images/themes.jpg" alt="The home screen in Birch, Walnut, Ebony and Pine" width="900" /></p>
+
+Every person, computer and domain in these pictures is made up. Run `npm run dev` and open the app in a browser to try the same directory.
 
 ## Install
 
-Download Canopy 1.1.0:
-
-- [MSI installer](https://github.com/giftedloser/Canopy/releases/download/v1.1.0/Canopy_1.1.0_x64_en-US.msi)
-- [Setup executable](https://github.com/giftedloser/Canopy/releases/download/v1.1.0/Canopy_1.1.0_x64-setup.exe)
-- [All releases](https://github.com/giftedloser/Canopy/releases)
+Get the MSI or the setup exe from the [latest release](https://github.com/giftedloser/Canopy/releases/latest).
 
 | Needs | |
 | --- | --- |
@@ -72,7 +78,7 @@ Install the Active Directory module if you don't have it:
 Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
 ```
 
-Launch Canopy and it connects with your Windows session. It asks for elevation only for writes such as password resets, unlocks, group membership changes and moves.
+Launch Canopy and it connects with your Windows session. It asks for an admin account only for writes, such as password resets, unlocks, group changes and moves.
 
 ## Build from source
 
@@ -84,7 +90,16 @@ cargo check --manifest-path src-tauri/Cargo.toml
 npm run tauri:dev
 ```
 
-To work on the interface without a domain, run `npm run dev` and open it in a browser. Outside Tauri, dev builds answer from a fictional demo directory (`src/lib/demo.ts`); production builds leave it out.
+To work without a domain, run `npm run dev` and open it in a browser, or run `npm run demo:build` for a desktop app. Both use a made-up directory (`src/lib/demo.ts`) and never reach a real one. Release builds leave it out.
+
+Before a pull request:
+
+```bash
+npm run lint
+npm test
+npm run build
+cargo test --manifest-path src-tauri/Cargo.toml
+```
 
 To build the installers:
 
@@ -97,7 +112,7 @@ They land in `src-tauri/target/release/bundle/`.
 
 ## Under the hood
 
-Tauri 2 and Rust for the backend, which runs every directory call through PowerShell. React 19 and TypeScript for the interface, with TanStack Query and Table, Zustand and Radix UI.
+Tauri 2 and Rust for the backend, which runs every directory call through PowerShell. React 19 and TypeScript for the interface, with TanStack Query, Zustand and Radix UI.
 
 ```text
 .

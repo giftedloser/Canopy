@@ -11,15 +11,18 @@ export const WOODS = [
 export type Wood = (typeof WOODS)[number]["id"];
 export type ThemeChoice = Wood | "system";
 
+/** What Canopy opens in until someone picks another. public/theme-init.js says the same. */
+const DEFAULT_WOOD: Wood = "midnight";
+
 export function readTheme(): ThemeChoice {
-  const saved = readPref("theme", "dark");
-  return saved === "system" || WOODS.some((wood) => wood.id === saved) ? (saved as ThemeChoice) : "dark";
+  const saved = readPref("theme", DEFAULT_WOOD);
+  return saved === "system" || WOODS.some((wood) => wood.id === saved) ? (saved as ThemeChoice) : DEFAULT_WOOD;
 }
 
 const windowsIsDark = () => window.matchMedia("(prefers-color-scheme: dark)");
 
 export function woodFor(choice: ThemeChoice): Wood {
-  return choice === "system" ? (windowsIsDark().matches ? "dark" : "light") : choice;
+  return choice === "system" ? (windowsIsDark().matches ? DEFAULT_WOOD : "light") : choice;
 }
 
 export function applyTheme(choice: ThemeChoice) {

@@ -12,6 +12,7 @@ import { useActions } from "@/hooks/use-actions";
 import { useUsers, type UserStatusFilter } from "@/hooks/use-ad-users";
 import { useListState } from "@/hooks/use-list-state";
 import { useScope } from "@/hooks/use-scope";
+import { folderPath } from "@/lib/dn";
 import { searchTerm } from "@/lib/sign-in";
 import * as ad from "@/lib/tauri-ad";
 import { userName, type AdUser } from "@/lib/types";
@@ -62,6 +63,7 @@ const COLUMNS: Column<AdUser>[] = [
   { key: "SamAccountName", label: "Username", width: 15, sortable: true, render: (u) => <span className="font-mono text-sm">{u.SamAccountName}</span> },
   { key: "Department", label: "Department", width: 14, sortable: true, hideBelow: 720, render: (u) => u.Department },
   { key: "Description", label: "Description", width: 24, sortable: true, hideBelow: 960, render: (u) => <span className="text-soft">{u.Description}</span> },
+  { key: "Folder", label: "Folder", width: 16, hideBelow: 1380, render: (u) => <span className="text-soft">{folderPath(u.DistinguishedName)}</span> },
   { key: "LastLogonDate", label: "Last sign-in", width: 13, min: 104, sortable: true, render: (u) => <span className="text-soft">{formatDate(u.LastLogonDate ?? null)}</span> },
   {
     key: "Enabled",

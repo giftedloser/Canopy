@@ -119,7 +119,7 @@ function getElevationDefaultUsername() {
 }
 
 async function invokeRead<T>(cmd: string, args?: Record<string, unknown>) {
-  return tauriInvoke<T>(cmd, { server: getEffectiveServer(), ...(args ?? {}) });
+  return tauriInvoke<T>(cmd, { server: getEffectiveServer(), ...args });
 }
 
 async function invokeWriteWithElevation<T>(

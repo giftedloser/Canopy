@@ -100,6 +100,7 @@ export function DataTable<T>({
   useEffect(() => {
     setCursor(0);
     scroller.current?.scrollTo({ top: 0 });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
   }, [first, sort?.by, sort?.dir]);
 
   const resize = (index: number, deltaPx: number, start: number[]) => {
@@ -217,6 +218,7 @@ export function DataTable<T>({
               ? Array.from({ length: 12 }, (_, r) => (
                   <tr key={r} aria-hidden>
                     {shown.map((c, i) => (
+                      // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- an empty placeholder, hidden from readers
                       <td key={c.key} className={cn("h-11 border-b border-line pr-3", i === 0 && "pl-3")}>
                         <div className="bone h-3.5" style={{ width: `${38 + ((r * 17 + i * 31) % 45)}%`, animationDelay: `${r * 60}ms` }} />
                       </td>

@@ -19,7 +19,8 @@ export function userActions(user: AdUser, actions: ReturnType<typeof useActions>
   const sam = user.SamAccountName;
   const name = userName(user);
   return [
-    ...(user.LockedOut ? [{ label: "Unlock", icon: LockKeyholeOpen, run: () => void actions.unlock(sam, name) }] : []),
+    // Always offered: another domain controller can hold a lock this one does not show yet.
+    { label: "Unlock", icon: LockKeyholeOpen, run: () => void actions.unlock(sam, name) },
     { label: "Reset password", icon: KeyRound, run: () => openAction({ kind: "reset-password", sam, name }) },
     { label: "Add to group", icon: UserPlus, run: () => openAction({ kind: "add-to-group", sam, name }) },
     { label: "Move", icon: FolderInput, run: () => openAction({ kind: "move", type: "user", id: sam, name, dn: user.DistinguishedName }) },
@@ -87,7 +88,7 @@ export function UserInspector({ sam, onClose }: { sam: string; onClose: () => vo
   }
 
   const name = userName(user);
-  const more = userActions(user, actions).filter((a) => a.label !== "Unlock" && a.label !== "Reset password");
+  const more = userActions(user, actions).filter((a) => a.label !== "Reset password" && !(user.LockedOut && a.label === "Unlock"));
   const expires = user.PasswordNeverExpires ? "Never" : user.PasswordExpiryDate === undefined ? undefined : formatDateTime(user.PasswordExpiryDate, "Not set");
   const withAge = (value: unknown, empty: string) => {
     if (value === undefined) return undefined;

@@ -53,13 +53,14 @@ export function FolderTree({
     event.stopPropagation();
   };
 
-  let first = true;
+  // One row takes Tab. A search can hide the selected folder, so then it is the first.
+  const showing = (list: OuTreeNode[], depth: number): boolean =>
+    list.some((node) => node.dn === selected || (isOpen(node, depth) && showing(node.children, depth + 1)));
+  const tabStop = selected && showing(nodes, 0) ? selected : nodes[0]?.dn;
   const render = (list: OuTreeNode[], depth: number): ReactNode =>
     list.map((node) => {
       const expanded = node.children.length > 0 && isOpen(node, depth);
       const on = selected === node.dn;
-      const stop = selected ? on : first;
-      first = false;
       return (
         <li key={node.dn} role="none">
           <div
@@ -67,7 +68,7 @@ export function FolderTree({
             aria-level={depth + 1}
             aria-expanded={node.children.length ? expanded : undefined}
             aria-selected={on}
-            tabIndex={stop ? 0 : -1}
+            tabIndex={node.dn === tabStop ? 0 : -1}
             onClick={() => onSelect(node)}
             onKeyDown={(e) => onKeyDown(e, node, depth)}
             style={{ paddingLeft: 6 + depth * 20 }}

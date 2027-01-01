@@ -188,9 +188,23 @@
     color: var(--soft);
     opacity: 1;
   }
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--line-strong) transparent;
+  /* A plain bar with no arrow buttons, which Windows would add otherwise. */
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 4px solid transparent;
+    border-radius: 6px;
+    background: var(--line-strong) padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    border-width: 3px;
+    background-color: var(--soft);
+  }
+  ::-webkit-scrollbar-button,
+  ::-webkit-scrollbar-corner {
+    display: none;
   }
 }
 

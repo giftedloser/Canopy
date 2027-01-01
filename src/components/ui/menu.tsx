@@ -34,17 +34,19 @@ export function Menu({
   children,
   align = "end",
   className,
+  gap = 6,
 }: {
   trigger: ReactNode;
   children: ReactNode;
   align?: "start" | "end";
   className?: string;
+  gap?: number;
 }) {
   return (
     <Radix.Root modal={false}>
       <Radix.Trigger asChild>{trigger}</Radix.Trigger>
       <Radix.Portal>
-        <Radix.Content align={align} sideOffset={6} collisionPadding={10} className={cn(menuBox, className)}>
+        <Radix.Content align={align} sideOffset={gap} collisionPadding={10} className={cn(menuBox, className)}>
           {children}
         </Radix.Content>
       </Radix.Portal>
