@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { readTheme, saveTheme, type ThemeChoice } from "@/lib/theme";
 import { queryClient } from "@/lib/query-client";
 import { hydrateConnectionScopedQueries } from "@/lib/query-persistence";
 
@@ -35,7 +36,7 @@ export interface ConnectionInfo {
 interface CredentialState {
   isConnected: boolean;
   connectionInfo: ConnectionInfo | null;
-  theme: "light" | "dark" | "midnight" | "forest";
+  theme: ThemeChoice;
 
   connectIntegratedSuccess: (info: {
     domainName: string;
@@ -46,13 +47,13 @@ interface CredentialState {
   }) => void;
   setServerOverride: (serverOverride: string) => void;
   disconnect: () => void;
-  toggleTheme: () => void;
+  setTheme: (theme: ThemeChoice) => void;
 }
 
 export const useCredentialStore = create<CredentialState>((set) => ({
   isConnected: false,
   connectionInfo: null,
-  theme: (localStorage.getItem("theme") as "light" | "dark" | "midnight" | "forest") ?? "dark",
+  theme: readTheme(),
 
   connectIntegratedSuccess: (info) =>
     set(() => {
@@ -113,14 +114,8 @@ export const useCredentialStore = create<CredentialState>((set) => ({
     });
   },
 
-  toggleTheme: () =>
-    set((state) => {
-      const order = ["light", "dark", "midnight", "forest"] as const;
-      const idx = order.indexOf(state.theme);
-      const next = order[(idx + 1) % order.length];
-      localStorage.setItem("theme", next);
-      document.documentElement.classList.remove("dark", "midnight", "forest");
-      if (next !== "light") document.documentElement.classList.add(next);
-      return { theme: next };
-    }),
+  setTheme: (theme) => {
+    saveTheme(theme);
+    set({ theme });
+  },
 }));

@@ -77,6 +77,7 @@ function addUser(first: string, last: string, dept: string | null, opts: Partial
     DisplayName: name,
     GivenName: first,
     Surname: last,
+    UserPrincipalName: `${sam}@${DOMAIN}`,
     EmailAddress: dept ? `${sam}@${DOMAIN}` : null,
     Department: dept,
     Title: title,
@@ -101,6 +102,9 @@ function addUser(first: string, last: string, dept: string | null, opts: Partial
     ScriptPath: null,
     ProfilePath: null,
     AccountExpirationDate: null,
+    AccountLockoutTime: null,
+    LastBadPasswordAttempt: null,
+    PasswordExpired: false,
   };
   users.push(u);
   if (dept) {
@@ -116,9 +120,10 @@ function addUser(first: string, last: string, dept: string | null, opts: Partial
 
 for (let i = 0; i < 64; i++) addUser(pick(FIRST), pick(LAST), OUS.Staff[i % OUS.Staff.length]);
 // The states the dashboard and reports look for.
-users[3].LockedOut = true;
-users[11].LockedOut = true;
-users[17].LockedOut = true;
+const lockOut = (u: Row, minutes: number) => Object.assign(u, { LockedOut: true, AccountLockoutTime: psDate(minutes / 1440), LastBadPasswordAttempt: psDate(minutes / 1440) });
+lockOut(users[3], 42);
+lockOut(users[11], 18);
+lockOut(users[17], 6);
 users[5].LastLogonDate = psDate(140);
 users[22].LastLogonDate = psDate(210);
 users[30].LastLogonDate = null;
@@ -128,10 +133,18 @@ users[44].PasswordNeverExpires = true;
 users[9].EmailAddress = null;
 for (const i of [7, 26]) {
   users[i].Enabled = false;
-  users[i].DistinguishedName = users[i].DistinguishedName.replace(/OU=[^,]+,OU=Staff/, "OU=Disabled Accounts");
+  const from = users[i].DistinguishedName;
+  users[i].DistinguishedName = from.replace(/OU=[^,]+,OU=Staff/, "OU=Disabled Accounts");
+  for (const g of groups) g.members = g.members.map((m) => (m === from ? users[i].DistinguishedName : m));
 }
 for (const i of [2, 13]) domainAdmins.members.push(users[i].DistinguishedName);
 for (const i of [19, 33, 47]) helpdesk.members.push(users[i].DistinguishedName);
+// 90 day passwords, so the expiry date follows from the day it was set.
+for (const u of users) {
+  const age = daysSince(u.PasswordLastSet);
+  u.PasswordExpiryDate = u.PasswordNeverExpires ? null : psDate(age - 90);
+  u.PasswordExpired = !u.PasswordNeverExpires && age > 90;
+}
 addUser("svc", "Backup", null, { Description: "Nightly backup jobs", PasswordNeverExpires: true, Title: "Service account" });
 addUser("svc", "Reporting", null, { Description: "Reporting service", PasswordNeverExpires: true, Title: "Service account", lastLogon: 1 });
 addUser("svc", "Scanner", null, { Description: "Scan to email", PasswordNeverExpires: true, Title: "Service account", lastLogon: 400 });
@@ -179,7 +192,9 @@ function page(rows: Row[], args: Record<string, any>, fields: string[]) {
 }
 
 const matches = (row: Row, search: unknown, keys: string[]) => !search || keys.some((k) => lower(row[k]).includes(lower(search)));
-const daysSince = (d: string | null) => (d ? (NOW - Number(/\d+/.exec(d)?.[0])) / DAY : Infinity);
+function daysSince(d: string | null) {
+  return d ? (NOW - Number(/\d+/.exec(d)?.[0])) / DAY : Infinity;
+}
 
 const USER_FIELDS = ["Name", "SamAccountName", "DisplayName", "EmailAddress", "Department", "Title", "Enabled", "LockedOut", "LastLogonDate", "WhenCreated", "DistinguishedName", "Description", "EmployeeNumber"];
 const COMPUTER_FIELDS = ["Name", "OperatingSystem", "OperatingSystemVersion", "LastLogonDate", "Enabled", "IPv4Address", "DistinguishedName", "WhenCreated", "Description", "DNSHostName", "Location"];
@@ -195,7 +210,11 @@ function report(type: string, scopes: unknown) {
     case "locked_accounts": return userCols(u.filter((x) => x.LockedOut), "LastLogonDate");
     case "disabled_accounts": return userCols(u.filter((x) => !x.Enabled), "WhenChanged");
     case "inactive_users": return userCols(u.filter((x) => x.Enabled && daysSince(x.LastLogonDate) > 90 && x.LastLogonDate), "LastLogonDate");
-    case "expiring_passwords": return userCols(u.filter((x) => x.Enabled && !x.PasswordNeverExpires && daysSince(x.PasswordLastSet) > 76), "PasswordLastSet");
+    case "expiring_passwords":
+      return u
+        .filter((x) => x.Enabled && !x.PasswordNeverExpires && daysSince(x.PasswordLastSet) > 76)
+        .sort((a, b) => String(a.PasswordExpiryDate).localeCompare(String(b.PasswordExpiryDate)))
+        .map((r) => ({ ...listRow(r, ["Name", "SamAccountName", "DisplayName", "EmailAddress", "PasswordLastSet"]), ExpiryDate: r.PasswordExpiryDate, DistinguishedName: r.DistinguishedName }));
     case "never_logged_in": return userCols(u.filter((x) => !x.LastLogonDate), "WhenCreated");
     case "no_email": return u.filter((x) => !x.EmailAddress).map((r) => listRow(r, ["Name", "SamAccountName", "DisplayName", "Department", "DistinguishedName"]));
     case "password_never_expires": return userCols(u.filter((x) => x.PasswordNeverExpires), "PasswordLastSet");
@@ -208,11 +227,20 @@ function report(type: string, scopes: unknown) {
     case "disabled_accounts_in_groups": return userCols(u.filter((x) => !x.Enabled && memberOf(x.DistinguishedName).length > 0), "WhenChanged");
     case "computer_os_breakdown": return osBreakdown(c);
     case "computers_not_reporting": return c.filter((x) => daysSince(x.LastLogonDate) > 30).map((r) => listRow(r, ["Name", "OperatingSystem", "LastLogonDate", "IPv4Address", "DistinguishedName"]));
-    case "outdated_operating_systems": return c.filter((x) => /2012|2016|Windows 10/.test(x.OperatingSystem)).map((r) => listRow(r, ["Name", "OperatingSystem", "OperatingSystemVersion", "LastLogonDate", "DistinguishedName"]));
+    case "outdated_operating_systems": return c.filter((x) => /2012|Windows 10/.test(x.OperatingSystem)).map((r) => listRow(r, ["Name", "OperatingSystem", "OperatingSystemVersion", "LastLogonDate", "DistinguishedName"]));
     case "empty_groups": return groups.filter((g) => g.members.length === 0).map((g) => listRow(g, ["Name", "SamAccountName", "GroupCategory", "GroupScope", "Description", "DistinguishedName"]));
     case "large_groups": return groups.filter((g) => g.members.length >= 25).map((g) => ({ ...listRow(g, ["Name", "SamAccountName", "GroupCategory", "GroupScope", "Description", "DistinguishedName"]), MemberCount: g.members.length }));
     default: return [];
   }
+}
+
+function folderCounts(rows: Row[]) {
+  const counts = new Map<string, number>();
+  for (const r of rows) {
+    const dn = r.DistinguishedName.slice(r.DistinguishedName.indexOf(",") + 1);
+    counts.set(dn, (counts.get(dn) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([dn, count]) => ({ dn, users: count }));
 }
 
 function osBreakdown(rows: Row[]) {
@@ -233,9 +261,9 @@ function ouTree() {
 function ouContents(base: string) {
   const oneLevel = (dn: string) => lower(dn.slice(dn.indexOf(",") + 1)) === lower(base);
   return [
-    ...users.filter((u) => oneLevel(u.DistinguishedName)).map((u) => ({ name: u.DisplayName, sam: u.SamAccountName, type: "user", enabled: u.Enabled })),
-    ...computers.filter((c) => oneLevel(c.DistinguishedName)).map((c) => ({ name: c.Name, sam: `${c.Name}$`, type: "computer", enabled: c.Enabled })),
-    ...groups.filter((g) => oneLevel(g.DistinguishedName)).map((g) => ({ name: g.Name, sam: g.SamAccountName, type: "group", enabled: true })),
+    ...users.filter((u) => oneLevel(u.DistinguishedName)).map((u) => ({ name: u.DisplayName, sam: u.SamAccountName, type: "user", enabled: u.Enabled, locked: u.LockedOut, description: u.Description, dn: u.DistinguishedName })),
+    ...computers.filter((c) => oneLevel(c.DistinguishedName)).map((c) => ({ name: c.Name, sam: `${c.Name}$`, type: "computer", enabled: c.Enabled, locked: false, description: c.Description, dn: c.DistinguishedName })),
+    ...groups.filter((g) => oneLevel(g.DistinguishedName)).map((g) => ({ name: g.Name, sam: g.SamAccountName, type: "group", enabled: null, locked: false, description: g.Description, dn: g.DistinguishedName })),
   ];
 }
 
@@ -258,6 +286,9 @@ export async function demo<T>(cmd: string, args: Record<string, any> = {}): Prom
           enabled_users: enabled.length,
           disabled_users: u.length - enabled.length,
           locked_users: u.filter((x) => x.LockedOut).length,
+          locked_accounts: u.filter((x) => x.LockedOut).sort((a, b) => daysSince(a.AccountLockoutTime) - daysSince(b.AccountLockoutTime)).map((x) => listRow(x, ["Name", "SamAccountName", "DisplayName", "Department", "AccountLockoutTime", "LastLogonDate", "DistinguishedName"])),
+          folders: folderCounts(u),
+          expired_passwords: enabled.filter((x) => x.PasswordExpired).length,
           expiring_passwords: enabled.filter((x) => !x.PasswordNeverExpires && daysSince(x.PasswordLastSet) > 76).length,
           inactive_users: enabled.filter((x) => x.LastLogonDate && daysSince(x.LastLogonDate) > 90).length,
           never_logged_in: enabled.filter((x) => !x.LastLogonDate).length,
@@ -270,7 +301,7 @@ export async function demo<T>(cmd: string, args: Record<string, any> = {}): Prom
         return json(osBreakdown(computers.filter((x) => inScopes(x.DistinguishedName, scopes))));
       case "get_users": {
         const f = lower(args.filter);
-        const rows = users.filter((u) => inScopes(u.DistinguishedName, scopes) && matches(u, args.search, ["Name", "SamAccountName", "DisplayName", "EmailAddress", "Department", "Title"]) && (f === "enabled" ? u.Enabled : f === "disabled" ? !u.Enabled : f === "locked" ? u.LockedOut : true));
+        const rows = users.filter((u) => inScopes(u.DistinguishedName, scopes) && matches(u, args.search, ["Name", "SamAccountName", "DisplayName", "EmailAddress", "Department", "Title", "EmployeeNumber"]) && (f === "enabled" ? u.Enabled : f === "disabled" ? !u.Enabled : f === "locked" ? u.LockedOut : true));
         return page(rows, args, USER_FIELDS);
       }
       case "get_user_detail": {
@@ -317,7 +348,7 @@ export async function demo<T>(cmd: string, args: Record<string, any> = {}): Prom
         return json(report(String(args.reportType ?? ""), scopes));
       case "unlock_user": {
         const u = findUser(args.samAccountName);
-        if (u) u.LockedOut = false;
+        if (u) Object.assign(u, { LockedOut: false, AccountLockoutTime: null });
         return ok("Account unlocked");
       }
       case "toggle_user": {
@@ -331,21 +362,42 @@ export async function demo<T>(cmd: string, args: Record<string, any> = {}): Prom
         return ok(`Computer ${args.enable ? "enabled" : "disabled"} successfully`);
       }
       case "add_group_member": {
-        const g = findGroup(args.groupName), u = findUser(args.memberSam);
-        if (g && u && !g.members.includes(u.DistinguishedName)) g.members.push(u.DistinguishedName);
+        const g = findGroup(args.groupName), u = findUser(args.memberSam) ?? findComputer(args.memberSam);
+        if (!u) throw `Cannot find an object with identity: '${args.memberSam}'`;
+        if (g && !g.members.includes(u.DistinguishedName)) g.members.push(u.DistinguishedName);
         return ok("Member added successfully");
       }
       case "remove_group_member": {
-        const g = findGroup(args.groupName), u = findUser(args.memberSam);
+        const g = findGroup(args.groupName), u = findUser(args.memberSam) ?? findComputer(args.memberSam);
         if (g && u) g.members = g.members.filter((m) => m !== u.DistinguishedName);
         return ok("Member removed successfully");
       }
       case "reset_user_password": return ok("Password reset successfully");
-      case "create_user": return ok("User created successfully");
+      case "create_user":
+        addUser(args.firstName, args.lastName, null, { ou: args.ouPath, Title: args.title, lastLogon: null, created: 0 });
+        return ok("User created successfully");
       case "update_user": return ok("User updated successfully");
-      case "move_user": return ok("User moved successfully");
-      case "move_computer": return ok("Computer moved successfully");
-      case "create_group": return ok("Group created successfully");
+      case "move_user": {
+        const x = findUser(args.samAccountName);
+        if (x) {
+          const from = x.DistinguishedName;
+          x.DistinguishedName = `CN=${x.Name},${args.targetOu}`;
+          for (const g of groups) g.members = g.members.map((m) => (m === from ? x.DistinguishedName : m));
+        }
+        return ok("Moved successfully");
+      }
+      case "move_computer": {
+        const x = findComputer(args.computerName);
+        if (x) {
+          const from = x.DistinguishedName;
+          x.DistinguishedName = `CN=${x.Name},${args.targetOu}`;
+          for (const g of groups) g.members = g.members.map((m) => (m === from ? x.DistinguishedName : m));
+        }
+        return ok("Moved successfully");
+      }
+      case "create_group":
+        addGroup(args.name, args.description ?? "", args.groupScope, args.groupCategory).DistinguishedName = `CN=${args.name},${args.ouPath}`;
+        return ok("Group created successfully");
       default:
         throw `The demo directory does not handle '${cmd}'.`;
     }

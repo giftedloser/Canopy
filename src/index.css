@@ -1,552 +1,280 @@
+@import "@fontsource-variable/familjen-grotesk";
+@import "@fontsource/atkinson-hyperlegible-mono/latin-400.css";
+@import "@fontsource/atkinson-hyperlegible-mono/latin-600.css";
 @import "tailwindcss";
 
-/* ─── Fonts ────────────────────────────────────────────────── */
-/* Geist and Geist Mono, bundled with the app through Fontsource (SIL OFL 1.1, */
-/* licenses in src-tauri/licenses/fonts) so font-src stays 'self'. No font CDN. */
-@import "@fontsource/geist/latin-400.css";
-@import "@fontsource/geist/latin-500.css";
-@import "@fontsource/geist/latin-600.css";
-@import "@fontsource/geist-mono/latin-400.css";
-@import "@fontsource/geist-mono/latin-500.css";
-
-/* ─── Design tokens ────────────────────────────────────────── */
-/* Colors follow loserlabs.dev/canopy. Light is the site's Canopy frame */
-/* (paper #E9EEE6, ink #0F1A14, accent #1F7A50, darkened to #1B6E48 so accent text */
-/* stays AA on its own tint); dark is the site's Canopy */
-/* theme (#0A0D0C, #ECEFED, #2FB87A). Every text pair is WCAG AA or better. */
-@theme {
-  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "Geist Mono", "Cascadia Code", Consolas, monospace;
-
-  /* Type scale: 11 meta · 12 secondary · 13 body · 14 emphasis · 16 section · 22 page · 28 figure */
-  --text-2xs: 11px;
-  --text-2xs--line-height: 16px;
-  --text-xs: 12px;
-  --text-xs--line-height: 16px;
-  --text-sm: 13px;
-  --text-sm--line-height: 20px;
-  --text-base: 14px;
-  --text-base--line-height: 20px;
-  --text-lg: 16px;
-  --text-lg--line-height: 24px;
-  --text-xl: 18px;
-  --text-xl--line-height: 24px;
-  --text-2xl: 22px;
-  --text-2xl--line-height: 28px;
-  --text-3xl: 28px;
-  --text-3xl--line-height: 32px;
-
-  /* Light */
-  --color-background:         #E9EEE6;
-  --color-foreground:         #0F1A14;
-  --color-card:               #F3F6F1;
-  --color-card-foreground:    #0F1A14;
-  --color-popover:            #F7F9F5;
-  --color-popover-foreground: #0F1A14;
-
-  --color-primary:            #1B6E48;
-  --color-primary-foreground: #F7F9F5;
-
-  --color-secondary:          #DCE4D8;
-  --color-secondary-foreground: #0F1A14;
-  --color-muted:              #DCE4D8;
-  --color-muted-foreground:   #4B5850;
-  --color-accent:             #D2E5D8;
-  --color-accent-foreground:  #17603F;
-
-  --color-destructive:        #B3372D;
-  --color-destructive-foreground: #FFFFFF;
-  --color-border:             #C9D3C5;
-  --color-input:              #BCC8B8;
-  --color-ring:               #1B6E48;
-
-  --color-success:            #1B6E48;
-  --color-success-foreground: #F7F9F5;
-  --color-warning:            #8A5A0F;
-  --color-warning-foreground: #FFFFFF;
-
-  --color-sidebar:            #DFE6DB;
-  --color-sidebar-foreground: #0F1A14;
-  --color-sidebar-border:     #C9D3C5;
-  --color-sidebar-active:     #17603F;
-  --color-sidebar-muted:      #4B5850;
-  --color-sidebar-hover:      #0F1A1410;
-  --color-sidebar-dither:     #1F7A501A;
-
-  /* One radius for controls, one for containers, full for pills. */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 8px;
-  --radius-2xl: 8px;
-
-  --shadow-sm: 0 1px 2px rgb(10 13 12 / 0.06);
-  --shadow-md: 0 4px 12px rgb(10 13 12 / 0.08);
-  --shadow-lg: 0 12px 32px rgb(10 13 12 / 0.16);
-  --shadow-xl: 0 12px 32px rgb(10 13 12 / 0.16);
-  --shadow-2xl: 0 16px 48px rgb(10 13 12 / 0.22);
-
-  --animate-fade-in:        fade-in 0.18s ease-out;
-  --animate-slide-in-right: slide-in-right 0.22s cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-scale-in:       scale-in 0.14s cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-pulse-subtle:   pulse-subtle 2.4s ease-in-out infinite;
-  --animate-shimmer:        shimmer 1.6s linear infinite;
+/*
+  Four woods. Each theme is a cut of timber: the rings carry the colour and the
+  rest of the window stays quiet. Red is only ever a knot, which is a locked
+  account or something that cannot be undone.
+*/
+:root,
+.light {
+  color-scheme: light;
+  --page: #fafaf6;
+  --surface: #ffffff;
+  --sunken: #f0efe8;
+  --line: #e5e3da;
+  --line-strong: #bdb9ac;
+  --ink: #1c1917;
+  --soft: #645e56;
+  --primary: #1c1917;
+  --on-primary: #ffffff;
+  --accent: #28643a;
+  --ring-in: #a5c4a0;
+  --ring-out: #1f4d2f;
+  --knot: #d8390f;
+  --knot-ink: #b62d0a;
+  --knot-soft: #fceae3;
+  --warn: #875700;
+  --lift: 0 0 0 1px rgb(28 25 23 / 0.07), 0 2px 4px rgb(28 25 23 / 0.04), 0 16px 40px -8px rgb(28 25 23 / 0.18);
 }
 
-/* ─── Dark (default) ───────────────────────────────────────── */
 .dark {
-  --color-background:         #0A0D0C;
-  --color-foreground:         #ECEFED;
-  --color-card:               #101412;
-  --color-card-foreground:    #ECEFED;
-  --color-popover:            #141917;
-  --color-popover-foreground: #ECEFED;
-
-  --color-primary:            #2FB87A;
-  --color-primary-foreground: #0A0D0C;
-
-  --color-secondary:          #171D1A;
-  --color-secondary-foreground: #ECEFED;
-  --color-muted:              #171D1A;
-  --color-muted-foreground:   #9AA39F;
-  --color-accent:             #12261C;
-  --color-accent-foreground:  #5FD3A0;
-
-  --color-destructive:        #EC5F55;
-  --color-destructive-foreground: #0A0D0C;
-  --color-border:             #212924;
-  --color-input:              #2A332E;
-  --color-ring:               #2FB87A;
-
-  --color-success:            #2FB87A;
-  --color-success-foreground: #0A0D0C;
-  --color-warning:            #E3A33B;
-  --color-warning-foreground: #0A0D0C;
-
-  --color-sidebar:            #0C100E;
-  --color-sidebar-foreground: #ECEFED;
-  --color-sidebar-border:     #1A211D;
-  --color-sidebar-active:     #5FD3A0;
-  --color-sidebar-muted:      #9AA39F;
-  --color-sidebar-hover:      #ECEFED0D;
-  --color-sidebar-dither:     #2FB87A1F;
-
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
-  --shadow-md: 0 4px 12px rgb(0 0 0 / 0.35);
-  --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.45);
-  --shadow-xl: 0 12px 32px rgb(0 0 0 / 0.45);
-  --shadow-2xl: 0 16px 48px rgb(0 0 0 / 0.55);
+  color-scheme: dark;
+  --page: #1b1613;
+  --surface: #251e1a;
+  --sunken: #2b231e;
+  --line: #372d26;
+  --line-strong: #65564a;
+  --ink: #f6eee5;
+  --soft: #b9aa9b;
+  --primary: #f6eee5;
+  --on-primary: #1f1712;
+  --accent: #e9b26c;
+  --ring-in: #7a5433;
+  --ring-out: #edb970;
+  --knot: #ff5a36;
+  --knot-ink: #ff8f72;
+  --knot-soft: #43211a;
+  --warn: #edc277;
+  --lift: 0 0 0 1px rgb(255 236 214 / 0.09), 0 20px 48px -8px rgb(0 0 0 / 0.6);
 }
 
-/* ─── Midnight (true black OLED) ──────────────────────────────── */
 .midnight {
-  --color-background:         #000000;
-  --color-foreground:         #E6EAE8;
-  --color-card:               #0A0C0B;
-  --color-card-foreground:    #E6EAE8;
-  --color-popover:            #0F1211;
-  --color-popover-foreground: #E6EAE8;
-
-  --color-primary:            #2FB87A;
-  --color-primary-foreground: #000000;
-
-  --color-secondary:          #131715;
-  --color-secondary-foreground: #E6EAE8;
-  --color-muted:              #131715;
-  --color-muted-foreground:   #929A96;
-  --color-accent:             #0F2018;
-  --color-accent-foreground:  #5FD3A0;
-
-  --color-destructive:        #EC5F55;
-  --color-destructive-foreground: #000000;
-  --color-border:             #1A1F1C;
-  --color-input:              #232925;
-  --color-ring:               #2FB87A;
-
-  --color-success:            #2FB87A;
-  --color-success-foreground: #000000;
-  --color-warning:            #E3A33B;
-  --color-warning-foreground: #000000;
-
-  --color-sidebar:            #000000;
-  --color-sidebar-foreground: #E6EAE8;
-  --color-sidebar-border:     #151917;
-  --color-sidebar-active:     #5FD3A0;
-  --color-sidebar-muted:      #929A96;
-  --color-sidebar-hover:      #E6EAE80D;
-  --color-sidebar-dither:     #2FB87A17;
-
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.5);
-  --shadow-md: 0 4px 12px rgb(0 0 0 / 0.6);
-  --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.7);
-  --shadow-xl: 0 12px 32px rgb(0 0 0 / 0.7);
-  --shadow-2xl: 0 16px 48px rgb(0 0 0 / 0.8);
+  color-scheme: dark;
+  --page: #000000;
+  --surface: #101113;
+  --sunken: #16181a;
+  --line: #222528;
+  --line-strong: #50555b;
+  --ink: #f4f5f6;
+  --soft: #a0a6ad;
+  --primary: #f4f5f6;
+  --on-primary: #08090a;
+  --accent: #cfd6dd;
+  --ring-in: #4b5158;
+  --ring-out: #e3e8ed;
+  --knot: #ff4b2e;
+  --knot-ink: #ff8872;
+  --knot-soft: #35130d;
+  --warn: #e7c27d;
+  --lift: 0 0 0 1px rgb(255 255 255 / 0.11), 0 20px 48px -8px rgb(0 0 0 / 0.9);
 }
 
-/* ─── Forest (deep canopy green) ──────────────────────────────── */
 .forest {
-  --color-background:         #0E1712;
-  --color-foreground:         #E6EFE9;
-  --color-card:               #13201A;
-  --color-card-foreground:    #E6EFE9;
-  --color-popover:            #182820;
-  --color-popover-foreground: #E6EFE9;
-
-  --color-primary:            #4CC98E;
-  --color-primary-foreground: #0E1712;
-
-  --color-secondary:          #1A2B22;
-  --color-secondary-foreground: #E6EFE9;
-  --color-muted:              #1A2B22;
-  --color-muted-foreground:   #A0B2A8;
-  --color-accent:             #1A3326;
-  --color-accent-foreground:  #7FDDB0;
-
-  --color-destructive:        #EF6A60;
-  --color-destructive-foreground: #0E1712;
-  --color-border:             #23362C;
-  --color-input:              #2C4136;
-  --color-ring:               #4CC98E;
-
-  --color-success:            #4CC98E;
-  --color-success-foreground: #0E1712;
-  --color-warning:            #E6AA45;
-  --color-warning-foreground: #0E1712;
-
-  --color-sidebar:            #0B130F;
-  --color-sidebar-foreground: #E6EFE9;
-  --color-sidebar-border:     #1C2C24;
-  --color-sidebar-active:     #7FDDB0;
-  --color-sidebar-muted:      #A0B2A8;
-  --color-sidebar-hover:      #E6EFE90F;
-  --color-sidebar-dither:     #4CC98E24;
-
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
-  --shadow-md: 0 4px 12px rgb(0 0 0 / 0.35);
-  --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.45);
-  --shadow-xl: 0 12px 32px rgb(0 0 0 / 0.45);
-  --shadow-2xl: 0 16px 48px rgb(0 0 0 / 0.55);
+  color-scheme: dark;
+  --page: #0f2019;
+  --surface: #162c22;
+  --sunken: #1a3328;
+  --line: #234032;
+  --line-strong: #4c7360;
+  --ink: #eff6ec;
+  --soft: #a5bdac;
+  --primary: #eff6ec;
+  --on-primary: #10231a;
+  --accent: #bddd8d;
+  --ring-in: #3c6b50;
+  --ring-out: #c3e293;
+  --knot: #ff6a3f;
+  --knot-ink: #ff9b7c;
+  --knot-soft: #47271c;
+  --warn: #ecc978;
+  --lift: 0 0 0 1px rgb(233 255 226 / 0.09), 0 20px 48px -8px rgb(0 0 0 / 0.55);
 }
 
-/* ─── Keyframes ─────────────────────────────────────────────── */
-@keyframes fade-in {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-@keyframes slide-in-right {
-  from { opacity: 0; transform: translateX(16px); }
-  to   { opacity: 1; transform: translateX(0); }
-}
-@keyframes scale-in {
-  from { opacity: 0; transform: scale(0.98); }
-  to   { opacity: 1; transform: scale(1); }
-}
-@keyframes pulse-subtle {
-  0%, 100% { opacity: 1; }
-  50%       { opacity: 0.5; }
-}
-@keyframes shimmer {
-  from { background-position: -200% 0; }
-  to   { background-position: 200% 0; }
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-accent: var(--accent);
+  --color-knot: var(--knot);
+  --color-knot-ink: var(--knot-ink);
+  --color-knot-soft: var(--knot-soft);
+  --color-warn: var(--warn);
+
+  --font-sans: "Familjen Grotesk Variable", "Segoe UI", sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", "Cascadia Mono", monospace;
+
+  --text-xs: 13px;
+  --text-xs--line-height: 18px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 15px;
+  --text-base--line-height: 22px;
+  --text-lg: 19px;
+  --text-lg--line-height: 26px;
+  --text-xl: 26px;
+  --text-xl--line-height: 30px;
+  --text-2xl: 36px;
+  --text-2xl--line-height: 40px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
+  --shadow-lift: var(--lift);
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
 }
 
 @layer base {
-  /* ─── Base ──────────────────────────────────────────────────── */
-  * { border-color: var(--color-border); }
-
-  html { background-color: var(--color-background); }
-
+  * {
+    border-color: var(--line);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
   body {
-    background-color: var(--color-background);
-    color: var(--color-foreground);
+    background: var(--page);
+    color: var(--ink);
     font-family: var(--font-sans);
-    font-size: var(--text-sm);
-    line-height: var(--text-sm--line-height);
-    font-synthesis: none;
+    font-size: 15px;
+    line-height: 22px;
+    font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
     overflow: hidden;
+    user-select: none;
   }
-
-  ::selection {
-    background: color-mix(in srgb, var(--color-primary) 30%, transparent);
-    color: var(--color-foreground);
+  h1,
+  h2,
+  h3 {
+    font-weight: 650;
+    letter-spacing: -0.022em;
+    text-wrap: balance;
   }
-
-  /* Keyboard focus is always visible: a 2px ring in the accent, never on mouse clicks. */
-  :focus { outline: none; }
+  p {
+    text-wrap: pretty;
+  }
+  button,
+  a,
+  [role="menuitem"],
+  label {
+    cursor: default;
+  }
+  .select-text,
+  input,
+  textarea {
+    user-select: text;
+  }
   :focus-visible {
-    outline: 2px solid var(--color-ring);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
-  input:focus-visible,
-  textarea:focus-visible,
-  select:focus-visible {
-    outline-offset: 0;
+  ::selection {
+    background: color-mix(in oklab, var(--accent) 32%, transparent);
   }
-
-  /* Disabled controls read as disabled everywhere, not only where a class says so. */
-  button:disabled,
-  [role="button"][aria-disabled="true"],
-  input:disabled,
-  select:disabled,
-  textarea:disabled {
-    cursor: not-allowed;
+  ::placeholder {
+    color: var(--soft);
+    opacity: 1;
   }
-
-  /* ─── Scrollbar ──────────────────────────────────────────────── */
-  ::-webkit-scrollbar         { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-track   { background: transparent; }
-  ::-webkit-scrollbar-thumb   {
-    background: var(--color-border);
-    border: 2px solid transparent;
-    background-clip: padding-box;
-    border-radius: 100px;
+  /* A plain bar with no arrow buttons, which Windows would add otherwise. */
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
   }
-  ::-webkit-scrollbar-thumb:hover { background-color: var(--color-input); }
-
-  /* ─── Kbd ────────────────────────────────────────────────────── */
-  kbd {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 18px;
-    padding: 0 4px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--color-border);
-    background: var(--color-secondary);
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    color: var(--color-muted-foreground);
-    line-height: 18px;
+  ::-webkit-scrollbar-thumb {
+    border: 4px solid transparent;
+    border-radius: 6px;
+    background: var(--line-strong) padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    border-width: 3px;
+    background-color: var(--soft);
+  }
+  ::-webkit-scrollbar-button,
+  ::-webkit-scrollbar-corner {
+    display: none;
   }
 }
 
 @layer components {
-  /* ─── Tauri ──────────────────────────────────────────────────── */
-  [data-tauri-drag-region] { -webkit-user-select: none; user-select: none; }
-  .window-control-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 28px;
-    border-radius: var(--radius-md);
-    color: var(--color-muted-foreground);
-    transition: background-color 0.12s ease, color 0.12s ease;
+  /* The one piece of motion nobody asked for: the tree grows once at launch. */
+  .ring-grow {
+    transform-box: view-box;
+    transform-origin: center;
+    animation: ring-grow 640ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
-  .window-control-button:hover {
-    background: var(--color-secondary);
-    color: var(--color-foreground);
+  .rise {
+    animation: rise 160ms var(--ease-out);
   }
-  .window-control-close:hover {
-    background: var(--color-destructive);
-    color: var(--color-destructive-foreground);
+  .fade {
+    animation: fade 140ms ease-out;
   }
+  .slide-in {
+    animation: slide-in 200ms var(--ease-out);
+  }
+  .ring-wait {
+    animation: ring-wait 1.5s ease-in-out infinite;
+  }
+  .bone {
+    border-radius: 4px;
+    background: var(--sunken);
+    animation: ring-wait 1.5s ease-in-out infinite;
+  }
+  [data-sonner-toast] {
+    font-family: var(--font-sans) !important;
+    width: max-content !important;
+    max-width: min(560px, calc(100vw - 48px));
+    left: 50% !important;
+    translate: -50% 0;
+  }
+}
 
-  /* ─── Sidebar ────────────────────────────────────────────────── */
-  /* 1-bit ordered dither, in the halftone style of the loserlabs.dev art. */
-  .sidebar-dither {
-    background-color: var(--color-sidebar-dither);
-    -webkit-mask-image: url("./assets/sidebar-dither.png");
-    mask-image: url("./assets/sidebar-dither.png");
-    -webkit-mask-size: 240px 840px;
-    mask-size: 240px 840px;
-    -webkit-mask-repeat: repeat-x;
-    mask-repeat: repeat-x;
-    -webkit-mask-position: left bottom;
-    mask-position: left bottom;
-    image-rendering: pixelated;
+@keyframes ring-grow {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
   }
-
-  .sidebar-wordmark {
-    font-family: var(--font-sans);
-    font-size: 17px;
-    font-weight: 600;
-    letter-spacing: -0.035em;
-    line-height: 1;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
   }
-
-  .canopy-mark {
-    image-rendering: auto;
-    flex-shrink: 0;
-  }
-
-  /* ─── Section label ──────────────────────────────────────────── */
-  /* The site's eyebrow: Geist Mono, uppercase, open tracking. */
-  .label {
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    line-height: var(--text-2xs--line-height);
-    font-weight: 500;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--color-muted-foreground);
-  }
-
-  /* ─── Tables ─────────────────────────────────────────────────── */
-  .data-table {
-    width: 100%;
-    table-layout: fixed;
-    border-collapse: collapse;
-  }
-
-  .data-table th,
-  .data-table td {
-    vertical-align: middle;
-  }
-
-  .data-table-slim tbody tr {
-    height: 48px;
-  }
-
-  .data-table-slim td {
-    padding-top: 0;
-    padding-bottom: 0;
-  }
-
-  .table-row-hover {
-    transition: background-color 0.12s ease;
-  }
-  .table-row-hover td:first-child {
-    box-shadow: inset 2px 0 0 transparent;
-    transition: box-shadow 0.12s ease;
-  }
-  .table-row-hover:hover td:first-child,
-  .table-row-hover:focus-within td:first-child {
-    box-shadow: inset 2px 0 0 var(--color-primary);
-  }
-  .table-row-hover:focus-within {
-    background-color: color-mix(in srgb, var(--color-primary) 6%, transparent);
-  }
-
-  /* ─── Sheet overlay ──────────────────────────────────────────── */
-  .sheet-overlay { animation: fade-in 0.15s ease-out; }
-
-  /* ─── Skeleton ───────────────────────────────────────────────── */
-  .skeleton {
-    background: linear-gradient(
-      90deg,
-      var(--color-secondary) 0%,
-      color-mix(in srgb, var(--color-secondary) 60%, var(--color-border)) 40%,
-      var(--color-secondary) 100%
-    );
-    background-size: 200% 100%;
-    animation: shimmer 1.6s linear infinite;
-    border-radius: var(--radius-sm);
-  }
-
-  /* ─── Input base ─────────────────────────────────────────────── */
-  .input-base {
-    height: 32px;
-    padding: 0 12px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--color-input);
-    background: var(--color-card);
-    font-size: var(--text-sm);
-    line-height: 1.2;
-    color: var(--color-foreground);
-    caret-color: var(--color-primary);
-    transition: border-color 0.12s ease, box-shadow 0.12s ease;
-    outline: none;
-  }
-  .input-base:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--color-input) 50%, var(--color-muted-foreground));
-  }
-  .input-base:disabled {
-    opacity: 0.55;
-  }
-  .input-base::placeholder {
-    color: var(--color-muted-foreground);
-    opacity: 0.8;
-  }
-  .input-base:not(:placeholder-shown)::placeholder {
-    color: transparent;
+}
+@keyframes fade {
+  from {
     opacity: 0;
   }
-  .input-base[type="password"] {
-    font-family: var(--font-sans);
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
   }
-  .input-base[type="password"]::-ms-reveal,
-  .input-base[type="password"]::-ms-clear {
-    display: none;
-  }
-  .input-base::-webkit-credentials-auto-fill-button,
-  .input-base::-webkit-contacts-auto-fill-button {
-    visibility: hidden;
-    display: none !important;
-    pointer-events: none;
-  }
-  .input-base:-webkit-autofill,
-  .input-base:-webkit-autofill:hover,
-  .input-base:-webkit-autofill:focus {
-    -webkit-text-fill-color: var(--color-foreground);
-    box-shadow: 0 0 0px 1000px var(--color-card) inset;
-    transition: background-color 99999s ease-out;
-  }
-  .input-base:focus,
-  .input-base:focus-visible {
-    border-color: var(--color-ring);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ring) 22%, transparent);
-    outline: none;
-  }
-  .input-base.input-with-leading-icon {
-    padding-left: 36px;
-  }
-  .input-leading-icon {
-    pointer-events: none;
-  }
-
-  .dashboard-donut-chart .recharts-pie:focus,
-  .dashboard-donut-chart .recharts-pie:focus-visible,
-  .dashboard-donut-chart .recharts-pie-sector:focus,
-  .dashboard-donut-chart .recharts-pie-sector:focus-visible,
-  .dashboard-donut-chart .recharts-sector:focus,
-  .dashboard-donut-chart .recharts-sector:focus-visible {
-    outline: none;
-  }
-
-  /* ─── Badge ──────────────────────────────────────────────────── */
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 0 7px;
-    border-radius: 100px;
-    font-size: var(--text-2xs);
-    font-weight: 500;
-    line-height: 18px;
-    transition: background-color 0.12s ease, color 0.12s ease;
-  }
-
-  /* ─── Interaction ────────────────────────────────────────────── */
-  /* State is carried by color and border, not motion. */
-  .interactive-card {
-    transition: border-color 0.12s ease, background-color 0.12s ease;
-  }
-  .interactive-card:hover {
-    border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-border));
-  }
-  .interactive-card:active {
-    background-color: var(--color-secondary);
-  }
-
-  .interactive-control {
-    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
-  }
-  .interactive-control:active:not(:disabled) {
-    background-color: var(--color-secondary);
-  }
-
-  .interactive-list-item {
-    transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+@keyframes ring-wait {
+  50% {
+    opacity: 0.35;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
     transition-duration: 0.01ms !important;
   }
 }

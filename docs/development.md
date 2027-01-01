@@ -23,6 +23,9 @@ npm run build
 npm run tauri:dev
 npm run tauri:build
 npm run cargo:check
+npm run lint
+npm test
+npm run demo:build
 ```
 
 ## Recommended Validation Flow
@@ -31,12 +34,14 @@ Before opening a pull request:
 
 ```bash
 cargo check --manifest-path src-tauri/Cargo.toml
+npm run lint
+npm test
 npm run build
 ```
 
 ## Local Environment Notes
 
-- Browser-only Vite mode is useful for UI iteration, but Active Directory calls only work in the Tauri desktop runtime.
+- `npm run dev` in a browser and `npm run demo:build` use the made-up directory in `src/lib/demo.ts`. Only the normal Tauri app reaches Active Directory.
 - The desktop application assumes a Windows environment with AD connectivity.
 - If you do not have RSAT installed, most backend commands will fail by design.
 

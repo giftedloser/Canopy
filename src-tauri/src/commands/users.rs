@@ -3,7 +3,7 @@ use serde_json::{json, Map, Value};
 use crate::powershell::{
     executor::{self, AdCredentials},
     sanitizer,
-    scripts::SEARCH_FILTER_HELPER,
+    scripts::{DN_NAME_HELPER, SEARCH_FILTER_HELPER},
 };
 
 fn build_user_search_terms(search_term: &str) -> Vec<String> {
@@ -39,7 +39,11 @@ pub(crate) const GET_USERS_SCRIPT: &str = r#"function Get-UserSortValue([object]
         'SamAccountName' { return [string]$user.SamAccountName }
         'Description' { return [string]$user.Description }
         'Department' { return [string]$user.Department }
-        'Enabled' { return if ($user.Enabled) { 1 } else { 0 } }
+        'Enabled' {
+            if ($user.LockedOut) { return 0 }
+            if ($user.Enabled) { return 1 }
+            return 2
+        }
         'LastLogonDate' {
             if ($user.LastLogonDate) {
                 return ([datetime]$user.LastLogonDate).Ticks
@@ -223,10 +227,16 @@ pub async fn get_users(
     executor::execute_ps_script(&get_users_script(), &params)
 }
 
-pub(crate) const GET_USER_DETAIL_SCRIPT: &str = r#"$user = Get-ADUser -Identity ([string]$params.sam) -Server ([string]$params.server) -Properties GivenName,Surname,EmailAddress,Department,Title,Company,Office,Manager,StreetAddress,City,State,PostalCode,Country,TelephoneNumber,MobilePhone,Enabled,LockedOut,LastLogonDate,PasswordLastSet,PasswordNeverExpires,AccountExpirationDate,WhenCreated,WhenChanged,DistinguishedName,Description,HomeDirectory,HomeDrive,ScriptPath,ProfilePath,MemberOf
+pub(crate) const GET_USER_DETAIL_SCRIPT: &str = r#"$user = Get-ADUser -Identity ([string]$params.sam) -Server ([string]$params.server) -Properties GivenName,Surname,EmailAddress,Department,Title,Company,Office,Manager,StreetAddress,City,State,PostalCode,Country,TelephoneNumber,MobilePhone,Enabled,LockedOut,LastLogonDate,PasswordLastSet,PasswordNeverExpires,AccountExpirationDate,WhenCreated,WhenChanged,DistinguishedName,Description,HomeDirectory,HomeDrive,ScriptPath,ProfilePath,MemberOf,UserPrincipalName,EmployeeNumber,PasswordExpired,AccountLockoutTime,LastBadPasswordAttempt,'msDS-UserPasswordExpiryTimeComputed'
+$passwordExpires = $null
+$expiryRaw = $user.'msDS-UserPasswordExpiryTimeComputed'
+if ($expiryRaw -and -not $user.PasswordNeverExpires) {
+    # Accounts whose password never expires report a value past the last date .NET knows.
+    try { if ([int64]$expiryRaw -gt 0) { $passwordExpires = [datetime]::FromFileTime([int64]$expiryRaw) } } catch { $passwordExpires = $null }
+}
 
 @{
-    user = $user | Select-Object Name,SamAccountName,DisplayName,GivenName,Surname,EmailAddress,Department,Title,Company,Office,Manager,StreetAddress,City,State,PostalCode,Country,TelephoneNumber,MobilePhone,Enabled,LockedOut,LastLogonDate,PasswordLastSet,PasswordNeverExpires,AccountExpirationDate,WhenCreated,WhenChanged,DistinguishedName,Description,HomeDirectory,HomeDrive,ScriptPath,ProfilePath,MemberOf
+    user = $user | Select-Object Name,SamAccountName,DisplayName,GivenName,Surname,EmailAddress,Department,Title,Company,Office,Manager,StreetAddress,City,State,PostalCode,Country,TelephoneNumber,MobilePhone,Enabled,LockedOut,LastLogonDate,PasswordLastSet,PasswordNeverExpires,AccountExpirationDate,WhenCreated,WhenChanged,DistinguishedName,Description,HomeDirectory,HomeDrive,ScriptPath,ProfilePath,MemberOf,UserPrincipalName,EmployeeNumber,PasswordExpired,AccountLockoutTime,LastBadPasswordAttempt,@{Name='PasswordExpiryDate';Expression={$passwordExpires}}
     groups = @()
 } | ConvertTo-Json -Depth 4"#;
 
@@ -252,7 +262,7 @@ $identities = @(
 foreach ($identity in $identities) {
     try {
         $resolved = @(Get-ADPrincipalGroupMembership -Identity $identity -Server $server -ErrorAction Stop |
-            Select-Object Name,SamAccountName,GroupCategory,GroupScope,DistinguishedName)
+            Select-Object Name,SamAccountName,@{Name='GroupCategory';Expression={[string]$_.GroupCategory}},@{Name='GroupScope';Expression={[string]$_.GroupScope}},DistinguishedName)
         if ($resolved.Count -gt 0) {
             $groups = $resolved
             break
@@ -267,9 +277,8 @@ if ($groups.Count -eq 0 -and @($user.MemberOf).Count -gt 0) {
         @($user.MemberOf) |
             ForEach-Object {
                 $dn = [string]$_
-                $cn = ($dn -split ',')[0]
                 [PSCustomObject]@{
-                    Name = if ($cn -like 'CN=*') { $cn.Substring(3) } else { $cn }
+                    Name = Get-CanopyDnName $dn
                     SamAccountName = $null
                     GroupCategory = $null
                     GroupScope = $null
@@ -282,13 +291,17 @@ if ($groups.Count -eq 0 -and @($user.MemberOf).Count -gt 0) {
 
 $groups | ConvertTo-Json -Depth 4"#;
 
+pub(crate) fn get_user_groups_script() -> String {
+    format!("{}\n{}", DN_NAME_HELPER, GET_USER_GROUPS_SCRIPT)
+}
+
 #[tauri::command]
 pub async fn get_user_groups(server: String, sam_account_name: String) -> Result<String, String> {
     let params = json!({
         "server": sanitizer::sanitize_server(&server)?,
         "sam": sanitizer::sanitize_sam(&sam_account_name)?,
     });
-    executor::execute_ps_script(GET_USER_GROUPS_SCRIPT, &params)
+    executor::execute_ps_script(&get_user_groups_script(), &params)
 }
 
 pub(crate) const RESET_PASSWORD_SCRIPT: &str = r#"$server = [string]$params.server

@@ -1,744 +1,220 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { cn } from "@/lib/utils";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { LockKeyholeOpen } from "lucide-react";
+import { Systems, WatchedGroup } from "@/components/dashboard/dashboard-overview";
+import { QuickDesk } from "@/components/home/quick-desk";
+import { DirectoryTrunk } from "@/components/rings/directory-trunk";
+import { ErrorState } from "@/components/shared/states";
+import { Button } from "@/components/ui/button";
+import { StatusMark } from "@/components/ui/status";
+import { useActions } from "@/hooks/use-actions";
+import { useDashboardStats, useReport } from "@/hooks/use-ad-reports";
+import { readPref, WATCHED_GROUP_KEY } from "@/lib/prefs";
+import { userName, type DashboardStats, type LockedAccount } from "@/lib/types";
+import { cn, countWord, daysLeft, plural, relativeTime } from "@/lib/utils";
+import { useBusy } from "@/stores/action-store";
 import { useCredentialStore } from "@/stores/credential-store";
-import { useOuScopeStore } from "@/stores/ou-scope-store";
-import { useDashboardStats } from "@/hooks/use-ad-reports";
-import { useGroupMembers } from "@/hooks/use-ad-groups";
-import { useUnlockUser, useResetPassword } from "@/hooks/use-ad-users";
-import { formatErrorMessage, notifyActionError } from "@/lib/feedback";
-import { toast } from "sonner";
-import {
-  Users,
-  UserCheck,
-  UserX,
-  LockKeyhole,
-  Monitor,
-  ShieldCheck,
-  Unlock,
-  KeyRound,
-  Loader2,
-  AlertTriangle,
-  Server,
-  Network,
-  Building2,
-  Clock,
-  UserMinus,
-  KeySquare,
-  Timer,
-  ShieldAlert,
-  User,
-} from "lucide-react";
-import { NotConnectedState } from "@/components/shared/states";
 
-const DashboardOverview = lazy(() => import("@/components/dashboard/dashboard-overview"));
+const LISTED = 6;
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const isConnected    = useCredentialStore((s) => s.isConnected);
-  const connectionInfo = useCredentialStore((s) => s.connectionInfo);
-  const isOuVisible = useOuScopeStore((s) => s.isOuVisible);
-  const { data: stats, isLoading, error } = useDashboardStats();
-  const pastDueSectionRef = useRef<HTMLDivElement | null>(null);
-  const [pastDueEnabled, setPastDueEnabled] = useState(false);
-
-  useEffect(() => {
-    if (pastDueEnabled) return;
-
-    const node = pastDueSectionRef.current;
-    if (!node || typeof IntersectionObserver === "undefined") {
-      setPastDueEnabled(true);
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (entry?.isIntersecting) {
-          setPastDueEnabled(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "240px 0px" }
-    );
-
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [pastDueEnabled]);
-
-  const { data: pastDueMembers, isLoading: pastDueLoading } = useGroupMembers(
-    isConnected && pastDueEnabled ? "Security_PastDue_KB4" : null
-  );
-  const scopedPastDueMembers = (pastDueMembers ?? []).filter((member: any) => {
-    const dn = member?.DistinguishedName || member?.distinguishedName;
-    return typeof dn !== "string" || isOuVisible(dn);
-  });
-
-  if (!isConnected) {
-    return (
-      <NotConnectedState message="Connect to Active Directory to view the dashboard." />
-    );
-  }
+  const { data: stats, error, refetch, dataUpdatedAt } = useDashboardStats();
+  const domain = useCredentialStore((s) => s.connectionInfo?.domainName);
+  const [active, setActive] = useState<string | null>(null);
+  const openUser = (sam: string) => navigate(`/users?select=${encodeURIComponent(sam)}`);
 
   return (
-    <div className="p-6 max-w-[1280px] mx-auto space-y-6">
-      {/* Domain header */}
-      <DomainHeader connectionInfo={connectionInfo} />
-
-      {/* Stats */}
-      {isLoading ? (
-        <SkeletonGrid />
-      ) : error ? (
-        <ErrorBanner message={formatErrorMessage(error, "Unknown error")} />
-      ) : (
-        <StatsSection
-          stats={stats}
-          onOpenUsers={(status) => navigate(status === "all" ? "/users" : `/users?status=${status}`)}
-          onOpenReports={(reportId) => navigate(`/reports?report=${reportId}`)}
-          onOpenGroups={() => navigate("/groups")}
-          onOpenComputers={() => navigate("/computers")}
-        />
-      )}
-
-      {/* Charts row */}
-      {stats && (
-        <div>
-          <SectionLabel>Overview</SectionLabel>
-          <Suspense fallback={<OverviewSkeleton />}>
-            <DashboardOverview stats={stats} />
-          </Suspense>
-        </div>
-      )}
-
-      {/* Quick actions */}
-      <div>
-        <SectionLabel>Quick Actions</SectionLabel>
-        <div className="grid grid-cols-1 items-stretch gap-3 mt-3 sm:grid-cols-2">
-          <QuickUnlockCard />
-          <QuickResetPasswordCard />
-        </div>
-      </div>
-
-      {/* Security PastDue KB4 monitor */}
-      <div ref={pastDueSectionRef}>
-        <SectionLabel>Security Training — Past Due</SectionLabel>
-        <PastDueGroupCard
-          members={scopedPastDueMembers}
-          isLoading={pastDueEnabled && pastDueLoading}
-          pendingLoad={!pastDueEnabled}
-        />
-      </div>
-    </div>
-  );
-}
-
-/* ─── Domain header ─────────────────────────────────────────── */
-function DomainHeader({ connectionInfo }: { connectionInfo: any }) {
-  if (!connectionInfo) return null;
-  return (
-    <div className="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight leading-none mb-2">Dashboard</h1>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground font-mono">
-          <span className="flex items-center gap-1.5">
-            <Network aria-hidden className="w-3 h-3" />
-            {connectionInfo.domainName}
-          </span>
-          <span className="flex items-center gap-1.5">
-            <Server aria-hidden className="w-3 h-3" />
-            {connectionInfo.activeServer}
-          </span>
-          <span className="flex items-center gap-1.5">
-            <Building2 aria-hidden className="w-3 h-3" />
-            {connectionInfo.connectedAs}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ─── Stats section ──────────────────────────────────────────── */
-function StatsSection({
-  stats,
-  onOpenUsers,
-  onOpenReports,
-  onOpenGroups,
-  onOpenComputers,
-}: {
-  stats: any;
-  onOpenUsers: (status: "all" | "enabled" | "disabled" | "locked") => void;
-  onOpenReports: (reportId: string) => void;
-  onOpenGroups: () => void;
-  onOpenComputers: () => void;
-}) {
-  const lockedCount = stats?.locked_users ?? 0;
-
-  return (
-    <div className="space-y-3">
-      {/* Alert card for locked accounts */}
-      {lockedCount > 0 && (
-        <button
-          type="button"
-          onClick={() => onOpenUsers("locked")}
-          className="w-full flex items-center gap-3 px-4 py-3 rounded-lg border border-destructive/30 bg-destructive/[0.06] text-left transition-colors hover:bg-destructive/10 hover:border-destructive/50"
-        >
-          <LockKeyhole className="w-4 h-4 text-destructive shrink-0" />
-          <div>
-            <p className="text-sm font-semibold text-destructive">
-              {lockedCount} account{lockedCount !== 1 ? "s" : ""} locked out
-            </p>
-            <p className="text-xs text-muted-foreground">
-              They can't sign in until they're unlocked
-            </p>
+    <div className="h-full overflow-y-auto overflow-x-hidden">
+      <div className="mx-auto max-w-[1640px] px-10 pb-16 max-[1080px]:px-6">
+        <div className="grid grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)] gap-x-14 max-[1080px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] max-[1080px]:gap-x-8">
+          <div className="min-w-0 pt-[clamp(28px,6.5vh,64px)]">
+            <Headline stats={stats} failed={!!error} />
+            <div className="mt-8 max-w-[720px] max-[1080px]:mt-6">
+              <QuickDesk />
+              {error && !stats ? (
+                <ErrorState className="mt-7" title="Could not read the directory" error={error} onRetry={refetch} />
+              ) : (
+                <LockedList stats={stats} active={active} onActive={setActive} onOpen={openUser} />
+              )}
+            </div>
           </div>
-        </button>
-      )}
+          <div className="pt-[clamp(20px,4vh,40px)] max-[1080px]:pt-10">
+            {stats ? (
+              <DirectoryTrunk
+                folders={stats.folders}
+                locked={stats.locked_accounts}
+                active={active}
+                onActive={setActive}
+                onOpenUser={openUser}
+                onOpenFolder={(dn) => navigate(`/directory?folder=${encodeURIComponent(dn)}`)}
+              />
+            ) : (
+              !error && <TrunkWait />
+            )}
+          </div>
+        </div>
 
-      {/* Expanded stat grid — 5 columns on large, 2 on small */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <StatCard
-          icon={Users}
-          label="Total Users"
-          value={stats?.total_users ?? 0}
-          onClick={() => onOpenUsers("all")}
-        />
-        <StatCard
-          icon={UserCheck}
-          label="Enabled"
-          value={stats?.enabled_users ?? 0}
-          onClick={() => onOpenUsers("enabled")}
-        />
-        <StatCard
-          icon={UserX}
-          label="Disabled"
-          value={stats?.disabled_users ?? 0}
-          onClick={() => onOpenUsers("disabled")}
-        />
-        <StatCard
-          icon={LockKeyhole}
-          label="Locked Out"
-          value={lockedCount}
-          danger={lockedCount > 0}
-          onClick={() => onOpenUsers("locked")}
-        />
-        <StatCard
-          icon={Monitor}
-          label="Computers"
-          value={stats?.total_computers ?? 0}
-          onClick={onOpenComputers}
-        />
-        <StatCard
-          icon={ShieldCheck}
-          label="Groups"
-          value={stats?.total_groups ?? 0}
-          onClick={onOpenGroups}
-        />
-        <StatCard
-          icon={Clock}
-          label="Expiring PW"
-          value={stats?.expiring_passwords ?? 0}
-          danger={(stats?.expiring_passwords ?? 0) > 0}
-          onClick={() => onOpenReports("expiring_passwords")}
-        />
-        <StatCard
-          icon={UserMinus}
-          label="Inactive 90d"
-          value={stats?.inactive_users ?? 0}
-          onClick={() => onOpenReports("inactive_users")}
-        />
-        <StatCard
-          icon={Timer}
-          label="Never Logged In"
-          value={stats?.never_logged_in ?? 0}
-          onClick={() => onOpenReports("never_logged_in")}
-        />
-        <StatCard
-          icon={KeySquare}
-          label="PW Never Expires"
-          value={stats?.password_never_expires ?? 0}
-          onClick={() => onOpenReports("password_never_expires")}
-        />
-      </div>
-    </div>
-  );
-}
-
-/* ─── Security PastDue KB4 Group Card ────────────────────────── */
-function PastDueGroupCard({
-  members,
-  isLoading,
-  pendingLoad = false,
-}: {
-  members: any[] | undefined;
-  isLoading: boolean;
-  pendingLoad?: boolean;
-}) {
-  const count = members?.length ?? 0;
-  const users = (members ?? []).filter((m: any) => m.ObjectClass === "user" || m.objectClass === "user");
-
-  return (
-    <div className="mt-3 rounded-lg border border-border bg-card overflow-hidden">
-      {/* Header */}
-      <div className={cn(
-        "flex items-center gap-3 px-4 py-3 border-b border-border"
-      )}>
-        <ShieldAlert aria-hidden className={cn("w-4 h-4 shrink-0", count > 0 ? "text-destructive" : "text-success")} />
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold">
-            Security_PastDue_KB4
+        {stats && <WorthALook stats={stats} />}
+        <div className="mt-14 grid grid-flow-col auto-cols-fr gap-x-14 gap-y-12 max-[860px]:grid-flow-row">
+          <Systems />
+          <WatchedGroup />
+        </div>
+        {stats && (
+          <p className="mt-14 text-sm text-soft">
+            <Link to="/users" className="hover:text-ink hover:underline">{plural(stats.total_users, "person", "people")}</Link>
+            {stats.total_computers !== null && (
+              <>, <Link to="/computers" className="hover:text-ink hover:underline">{plural(stats.total_computers, "computer")}</Link></>
+            )}
+            {stats.total_groups !== null && (
+              <> and <Link to="/groups" className="hover:text-ink hover:underline">{plural(stats.total_groups, "group")}</Link></>
+            )}
+            {domain && ` in ${domain}`}. Checked at {new Date(dataUpdatedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}.
+            {!readPref(WATCHED_GROUP_KEY).trim() && (
+              <>
+                {" "}
+                <Link to="/settings" className="font-medium text-accent hover:underline">
+                  Pick a group to watch here
+                </Link>
+              </>
+            )}
           </p>
-          <p className="text-2xs text-muted-foreground">
-            {pendingLoad ? "Waiting to load..." : isLoading ? "Loading..." : count > 0
-              ? `${count} user${count !== 1 ? "s" : ""} with overdue security training, at risk of lockout`
-              : "All users are current on security training"}
-          </p>
-        </div>
-      </div>
-
-      {/* Member list */}
-      {pendingLoad ? (
-        <div className="flex items-center justify-center py-8">
-          <span className="text-xs text-muted-foreground">Load on scroll</span>
-        </div>
-      ) : isLoading ? (
-        <div className="flex items-center justify-center py-8">
-          <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
-        </div>
-      ) : users.length > 0 ? (
-        <div className="divide-y divide-border max-h-[320px] overflow-auto">
-          {users.map((m: any, i: number) => {
-            const ou = getOuShort(m.DistinguishedName || m.distinguishedName || "");
-            return (
-              <div key={m.SamAccountName || m.samAccountName || i} className="flex items-center gap-3 px-4 py-2.5 hover:bg-secondary/60 transition-colors">
-                <User aria-hidden className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-medium truncate">{m.Name || m.name}</p>
-                  <p className="text-2xs text-muted-foreground font-mono truncate">{m.SamAccountName || m.samAccountName}</p>
-                </div>
-                {ou && (
-                  <span className="text-2xs text-muted-foreground truncate max-w-[160px] hidden sm:block">{ou}</span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="flex flex-col items-center justify-center py-8 gap-1">
-          <ShieldCheck aria-hidden className="w-5 h-5 text-success" />
-          <p className="text-xs text-muted-foreground">No past-due users</p>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function getOuShort(dn: string): string {
-  const parts = dn.split(",").filter((p) => p.trim().toUpperCase().startsWith("OU="));
-  if (parts.length === 0) return "";
-  return parts.map((p) => p.replace(/^OU=/i, "")).join(" / ");
-}
-
-function normalizeUserIdentity(value: string) {
-  const trimmed = value.trim();
-  if (!trimmed) return "";
-
-  const withoutDomain = trimmed.includes("\\")
-    ? trimmed.split("\\").pop()?.trim() || ""
-    : trimmed;
-  const withoutUpn = withoutDomain.includes("@")
-    ? withoutDomain.split("@")[0]?.trim() || ""
-    : withoutDomain;
-
-  return withoutUpn;
-}
-
-function QuickActionBadge({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="rounded-full border border-border bg-secondary px-2 text-2xs font-mono font-medium uppercase tracking-[0.08em] leading-[18px] text-muted-foreground">
-      {children}
-    </span>
-  );
-}
-
-function QuickActionFieldLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <label className="mb-1.5 block text-2xs font-mono font-medium uppercase tracking-[0.08em] text-muted-foreground">
-      {children}
-    </label>
-  );
-}
-
-function QuickActionButton({
-  children,
-  disabled,
-  onClick,
-}: {
-  children: React.ReactNode;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      type="button"
-      className="inline-flex h-8 min-w-[132px] items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 active:bg-primary/80 disabled:opacity-50"
-    >
-      {children}
-    </button>
-  );
-}
-
-type QuickActionStatusTone = "neutral" | "success" | "error";
-
-function QuickActionStatusLine({
-  message,
-  tone = "neutral",
-}: {
-  message: string;
-  tone?: QuickActionStatusTone;
-}) {
-  const toneClass =
-    tone === "success"
-      ? "text-success"
-      : tone === "error"
-      ? "text-destructive"
-      : "text-muted-foreground";
-
-  return <p className={`min-h-4 text-2xs leading-4 ${toneClass}`}>{message}</p>;
-}
-
-function QuickActionCheckbox({
-  checked,
-  onChange,
-  children,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <label className="inline-flex items-center gap-2 text-2xs font-medium text-muted-foreground">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="h-3.5 w-3.5 rounded-sm border-input accent-primary"
-      />
-      <span>{children}</span>
-    </label>
-  );
-}
-
-/* ─── Stat card ──────────────────────────────────────────────── */
-function StatCard({
-  icon: Icon,
-  label,
-  value,
-  danger = false,
-  onClick,
-}: {
-  icon: any;
-  label: string;
-  value: number;
-  danger?: boolean;
-  onClick?: () => void;
-}) {
-  const cardClassName = cn(
-    "interactive-card relative rounded-lg border bg-card p-4 text-left group",
-    danger ? "border-destructive/30" : "border-border",
-    onClick && "cursor-pointer"
-  );
-
-  const content = (
-    <>
-      <div className="flex items-start justify-between gap-2 mb-4">
-        <p className="text-2xs font-mono font-medium uppercase tracking-[0.08em] text-muted-foreground">
-          {label}
-        </p>
-        <Icon
-          aria-hidden
-          className={cn(
-            "w-4 h-4 shrink-0 transition-colors",
-            danger ? "text-destructive" : "text-muted-foreground group-hover:text-foreground"
-          )}
-        />
-      </div>
-      <p
-        className={cn(
-          "text-3xl font-semibold tracking-tight tabular-nums leading-none",
-          danger && "text-destructive"
         )}
-      >
-        {value.toLocaleString()}
+      </div>
+    </div>
+  );
+}
+
+const big = "text-[clamp(38px,4.35vw,66px)] leading-[0.98] font-[640] tracking-[-0.04em]";
+
+function Headline({ stats, failed }: { stats?: DashboardStats; failed: boolean }) {
+  if (!stats) {
+    return <h1 className={cn(big, !failed && "text-soft")}>{failed ? "Canopy can't see the directory." : "Reading the directory"}</h1>;
+  }
+  const locked = stats.locked_users;
+  return (
+    <>
+      <h1 className={big} aria-live="polite">
+        {locked === 0 ? "Nobody is locked out." : locked === 1 ? "One person is locked out." : `${countWord(locked)} people are locked out.`}
+      </h1>
+      <p className="mt-4 text-lg text-soft">
+        <Link to="/users?status=enabled" className="hover:text-ink hover:underline">
+          {plural(stats.enabled_users, "account is", "accounts are")} enabled
+        </Link>{" "}
+        and{" "}
+        <Link to="/users?status=disabled" className="hover:text-ink hover:underline">
+          {stats.disabled_users.toLocaleString()} disabled
+        </Link>
+        .
       </p>
     </>
   );
+}
 
-  if (onClick) {
+function LockedList({ stats, active, onActive, onOpen }: { stats?: DashboardStats; active: string | null; onActive: (sam: string | null) => void; onOpen: (sam: string) => void }) {
+  if (!stats) {
     return (
-      <button type="button" onClick={onClick} className={cardClassName}>
-        {content}
-      </button>
+      <div className="mt-8 space-y-7" aria-hidden>
+        {[62, 48, 55].map((w) => (
+          <div key={w} className="bone h-4" style={{ width: `${w}%` }} />
+        ))}
+      </div>
     );
   }
-
+  const shown = stats.locked_accounts.slice(0, LISTED);
+  if (stats.locked_users === 0) return stats.expiring_passwords > 0 ? <NextToExpire onOpen={onOpen} /> : null;
   return (
-    <div className={cardClassName}>
-      {content}
-    </div>
+    <section aria-label="Locked out" className="mt-7">
+      <ul>
+        {shown.map((user) => (
+          <LockedRow key={user.SamAccountName} user={user} on={active === user.SamAccountName} onActive={onActive} onOpen={onOpen} />
+        ))}
+      </ul>
+      {stats.locked_users > shown.length && (
+        <Link to="/users?status=locked" className="mt-3 inline-block font-medium text-accent hover:underline">
+          See all {stats.locked_users.toLocaleString()}
+        </Link>
+      )}
+    </section>
   );
 }
 
-/* ─── Section label ──────────────────────────────────────────── */
-function SectionLabel({ children }: { children: React.ReactNode }) {
+function LockedRow({ user, on, onActive, onOpen }: { user: LockedAccount; on: boolean; onActive: (sam: string | null) => void; onOpen: (sam: string) => void }) {
+  const { unlock } = useActions();
+  const busy = useBusy(user.SamAccountName);
+  const name = userName(user);
+  const when = relativeTime(user.AccountLockoutTime);
   return (
-    <div className="flex items-center gap-3">
-      <span className="text-2xs font-mono font-medium uppercase tracking-[0.08em] text-muted-foreground">
-        {children}
-      </span>
-      <div className="flex-1 h-px bg-border" />
-    </div>
+    <li
+      onPointerEnter={() => onActive(user.SamAccountName)}
+      onPointerLeave={() => onActive(null)}
+      onFocus={() => onActive(user.SamAccountName)}
+      onBlur={() => onActive(null)}
+      className={cn("-mx-4 flex items-center gap-3 rounded-lg pr-4 transition-colors duration-150", on && "bg-sunken")}
+    >
+      <button type="button" onClick={() => onOpen(user.SamAccountName)} className="grid h-15 min-w-0 flex-1 grid-cols-[14px_minmax(0,1fr)_minmax(0,210px)] max-[1080px]:grid-cols-[14px_minmax(0,1fr)_minmax(0,176px)] items-center gap-x-4 rounded-lg pl-4 text-left focus-visible:-outline-offset-2">
+        <StatusMark status="locked" size={13} />
+        <span className="truncate text-[17px] font-semibold">{name}</span>
+        <span className="truncate text-soft">{[user.Department, when].filter(Boolean).join(", ")}</span>
+      </button>
+      <Button look="primary" icon={LockKeyholeOpen} busy={busy} onClick={() => unlock(user.SamAccountName, name)}>
+        Unlock
+      </Button>
+    </li>
   );
 }
 
-/* ─── Loading skeleton ───────────────────────────────────────── */
-function SkeletonGrid() {
+/** On a calm day, the calls that are coming: whose password runs out next. */
+function NextToExpire({ onOpen }: { onOpen: (sam: string) => void }) {
+  const { data } = useReport("expiring_passwords");
+  if (!data?.length) return null;
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-      {Array.from({ length: 10 }).map((_, i) => (
-        <div key={i} className="h-[100px] rounded-lg skeleton" />
-      ))}
-    </div>
-  );
-}
-
-function OverviewSkeleton() {
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mt-3">
-      <div className="h-[280px] rounded-lg skeleton" />
-      <div className="h-[280px] rounded-lg skeleton" />
-    </div>
-  );
-}
-
-/* ─── Error banner ───────────────────────────────────────────── */
-function ErrorBanner({ message }: { message: string }) {
-  return (
-    <div className="flex items-center gap-3 p-4 rounded-lg border border-destructive/20 bg-destructive/5">
-      <AlertTriangle className="w-5 h-5 text-destructive shrink-0" />
-      <div>
-        <p className="text-sm font-semibold">Failed to load stats</p>
-        <p className="text-xs text-muted-foreground mt-0.5">{message}</p>
-      </div>
-    </div>
-  );
-}
-
-/* ─── Quick Unlock ───────────────────────────────────────────── */
-function QuickUnlockCard() {
-  const [sam, setSam] = useState("");
-  const [status, setStatus] = useState<{ tone: QuickActionStatusTone; message: string }>({
-    tone: "neutral",
-    message: "",
-  });
-  const unlock = useUnlockUser();
-  const normalizedSam = normalizeUserIdentity(sam);
-
-  const handleUnlock = async () => {
-    if (!normalizedSam) {
-      setStatus({ tone: "error", message: "Enter a user identity to unlock." });
-      return;
-    }
-    try {
-      await unlock.mutateAsync(normalizedSam);
-      toast.success(`Account "${normalizedSam}" unlocked`);
-      setSam("");
-      setStatus({ tone: "success", message: `Unlocked ${normalizedSam}.` });
-    } catch (error: unknown) {
-      setStatus({
-        tone: "error",
-        message: formatErrorMessage(error, "Failed to unlock account"),
-      });
-      notifyActionError(error, {
-        fallback: "Failed to unlock account",
-        cancelled: "Unlock cancelled",
-      });
-    }
-  };
-
-  return (
-    <div className="interactive-card h-full rounded-lg border border-border bg-card p-4">
-      <div className="mb-3 flex items-start gap-3">
-        <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-warning/10 shrink-0">
-          <Unlock className="w-4 h-4 text-warning" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm font-semibold">Unlock Account</p>
-            <QuickActionBadge>Directory-wide</QuickActionBadge>
-          </div>
-        </div>
-      </div>
-      <div className="flex flex-1 flex-col gap-2.5">
-        <div>
-          <QuickActionFieldLabel>User</QuickActionFieldLabel>
-          <input
-            value={sam}
-            onChange={(e) => {
-              setSam(e.target.value);
-              if (status.tone !== "neutral") {
-                setStatus({ tone: "neutral", message: "" });
-              }
-            }}
-            onKeyDown={(e) => e.key === "Enter" && handleUnlock()}
-            placeholder="jdoe, DOMAIN\\jdoe, or jdoe@domain.com"
-            autoComplete="off"
-            name="quick-unlock-sam"
-            spellCheck={false}
-            autoCorrect="off"
-            autoCapitalize="none"
-            data-lpignore="true"
-            data-1p-ignore="true"
-            data-form-type="other"
-            className="input-base w-full font-mono"
-          />
-        </div>
-        <div className="mt-auto space-y-2">
-          <QuickActionStatusLine message={status.message} tone={status.tone} />
-          <div className="flex justify-end">
-            <QuickActionButton onClick={handleUnlock} disabled={unlock.isPending || !normalizedSam}>
-              {unlock.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Unlock Account"}
-            </QuickActionButton>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ─── Quick Reset PW ─────────────────────────────────────────── */
-function QuickResetPasswordCard() {
-  const [sam, setSam]     = useState("");
-  const [newPw, setNewPw] = useState("");
-  const [changePasswordAtLogon, setChangePasswordAtLogon] = useState(false);
-  const [status, setStatus] = useState<{ tone: QuickActionStatusTone; message: string }>({
-    tone: "neutral",
-    message: "",
-  });
-  const reset = useResetPassword();
-  const normalizedSam = normalizeUserIdentity(sam);
-
-  const handleReset = async () => {
-    const normalizedPassword = newPw.trim();
-    if (!normalizedSam) {
-      setStatus({ tone: "error", message: "Enter a user identity before resetting." });
-      return;
-    }
-    if (!normalizedPassword) {
-      setStatus({ tone: "error", message: "Enter a new password before resetting." });
-      return;
-    }
-    try {
-      await reset.mutateAsync({
-        samAccountName: normalizedSam,
-        newPassword: normalizedPassword,
-        changePasswordAtLogon,
-      });
-      toast.success(`Password reset for "${normalizedSam}"`);
-      setSam(""); setNewPw(""); setChangePasswordAtLogon(false);
-      setStatus({ tone: "success", message: `Password reset for ${normalizedSam}.` });
-    } catch (error: unknown) {
-      setStatus({
-        tone: "error",
-        message: formatErrorMessage(error, "Failed to reset password"),
-      });
-      notifyActionError(error, {
-        fallback: "Failed to reset password",
-        cancelled: "Password reset cancelled",
-      });
-    }
-  };
-
-  return (
-    <div className="interactive-card h-full rounded-lg border border-border bg-card p-4">
-      <div className="mb-3 flex items-start gap-3">
-        <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10 shrink-0">
-          <KeyRound className="w-4 h-4 text-primary" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm font-semibold">Reset Password</p>
-            <QuickActionBadge>Directory-wide</QuickActionBadge>
-          </div>
-        </div>
-      </div>
-      <div className="flex flex-1 flex-col gap-2.5">
-        <div className="grid gap-2.5 sm:grid-cols-[1.1fr_1fr]">
-          <div>
-            <QuickActionFieldLabel>User</QuickActionFieldLabel>
-            <input
-              value={sam}
-              onChange={(e) => {
-                setSam(e.target.value);
-                if (status.tone !== "neutral") {
-                  setStatus({ tone: "neutral", message: "" });
-                }
-              }}
-              onKeyDown={(e) => e.key === "Enter" && handleReset()}
-              placeholder="jdoe, DOMAIN\\jdoe, or jdoe@domain.com"
-              autoComplete="off"
-              name="quick-reset-username"
-              spellCheck={false}
-              autoCorrect="off"
-              autoCapitalize="none"
-              data-lpignore="true"
-              data-1p-ignore="true"
-              data-form-type="other"
-              className="input-base w-full font-mono"
-            />
-          </div>
-          <div>
-            <QuickActionFieldLabel>New Password</QuickActionFieldLabel>
-            <input
-              type="password"
-              value={newPw}
-              onChange={(e) => {
-                setNewPw(e.target.value);
-                if (status.tone !== "neutral") {
-                  setStatus({ tone: "neutral", message: "" });
-                }
-              }}
-              onKeyDown={(e) => e.key === "Enter" && handleReset()}
-              placeholder="New password"
-              autoComplete="new-password"
-              name="quick-reset-password"
-              spellCheck={false}
-              autoCorrect="off"
-              autoCapitalize="none"
-              data-lpignore="true"
-              data-1p-ignore="true"
-              data-form-type="other"
-              className="input-base w-full"
-            />
-          </div>
-        </div>
-        <div className="mt-auto space-y-2">
-          <QuickActionStatusLine message={status.message} tone={status.tone} />
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <QuickActionCheckbox
-              checked={changePasswordAtLogon}
-              onChange={setChangePasswordAtLogon}
+    <section aria-labelledby="next-to-expire" className="fade mt-10">
+      <h2 id="next-to-expire" className="text-lg">Passwords running out next</h2>
+      <ul className="mt-2">
+        {data.slice(0, 5).map((row) => (
+          <li key={String(row.SamAccountName)}>
+            <button
+              type="button"
+              onClick={() => onOpen(String(row.SamAccountName))}
+              className="-mx-4 grid h-12 w-[calc(100%+2rem)] grid-cols-[minmax(0,1fr)_minmax(0,210px)] items-center gap-4 rounded-lg px-4 text-left transition-colors duration-150 hover:bg-sunken focus-visible:-outline-offset-2"
             >
-              Require password change at next login
-            </QuickActionCheckbox>
-            <QuickActionButton onClick={handleReset} disabled={reset.isPending || !normalizedSam || !newPw.trim()}>
-              {reset.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Reset Password"}
-            </QuickActionButton>
-          </div>
-        </div>
-      </div>
-    </div>
+              <span className="truncate font-semibold">{String(row.DisplayName || row.Name)}</span>
+              <span className="truncate text-soft">{daysLeft(row.ExpiryDate)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Counts that usually mean work, each opening the list behind it. */
+function WorthALook({ stats }: { stats: DashboardStats }) {
+  const items = [
+    { n: stats.expiring_passwords, one: "password runs out in the next 14 days", text: "passwords run out in the next 14 days", report: "expiring_passwords" },
+    { n: stats.inactive_users, one: "person has not signed in for 90 days", text: "people have not signed in for 90 days", report: "inactive_users" },
+    { n: stats.never_logged_in, one: "account has never been used", text: "accounts have never been used", report: "never_logged_in" },
+    { n: stats.password_never_expires, one: "password is set to never expire", text: "passwords are set to never expire", report: "password_never_expires" },
+  ];
+  return (
+    <section aria-label="Worth a look" className="mt-10 grid grid-cols-4 border-t max-[860px]:grid-cols-2">
+      {items.map((item) => (
+        <Link key={item.report} to={`/reports?report=${item.report}`} className="group/count -ml-4 rounded-lg px-4 pb-3 pt-5 hover:bg-sunken">
+          <span className={cn("block text-[40px] font-[640] leading-none tracking-[-0.035em]", item.n === 0 && "text-soft")}>{item.n.toLocaleString()}</span>
+          <span className="mt-2 block max-w-[21ch] text-soft group-hover/count:text-ink">{item.n === 1 ? item.one : item.text}</span>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+function TrunkWait() {
+  return (
+    <svg viewBox="0 0 200 200" aria-hidden className="mx-auto w-full max-w-[680px]">
+      {[12, 28, 44, 60, 76, 92].map((r, i) => (
+        <circle key={r} cx={100} cy={100} r={r} fill="none" stroke="var(--line-strong)" strokeWidth={0.7} className="ring-wait" style={{ animationDelay: `${i * 120}ms` }} />
+      ))}
+    </svg>
   );
 }

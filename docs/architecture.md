@@ -9,7 +9,7 @@ The frontend is responsible for routing, state management, caching, and UX. The 
 
 Primary frontend responsibilities:
 
-- Route-level UI for Dashboard, Users, Computers, Groups, Directory, Reports, and Settings
+- Route-level UI for Home, Users, Computers, Groups, Directory, Reports, and Settings
 - Query management through TanStack Query
 - UI state through Zustand stores
 - Optimistic or stale-preserving refresh behavior where appropriate
@@ -17,7 +17,9 @@ Primary frontend responsibilities:
 
 Key characteristics:
 
-- The dashboard shell is lazy-loaded and the heavier chart module is split out
+- Pages are lazy-loaded
+- The tree rings are plain SVG, drawn in `src/lib/rings.ts` and `src/components/rings`. There is no chart library
+- The demo directory is only in development and demo builds
 - Query persistence is scoped to the active user, server, and domain context
 - The top refresh action refetches relevant query families instead of all data globally
 

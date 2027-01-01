@@ -1,35 +1,28 @@
-import { Suspense, lazy } from "react";
-import { Routes, Route } from "react-router-dom";
+import { lazy } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "@/components/layout/app-layout";
+import Dashboard from "@/pages/dashboard";
 
-const Dashboard = lazy(() => import("@/pages/dashboard"));
-const UsersPage = lazy(() => import("@/pages/users"));
-const ComputersPage = lazy(() => import("@/pages/computers"));
-const GroupsPage = lazy(() => import("@/pages/groups"));
-const DirectoryPage = lazy(() => import("@/pages/directory"));
-const ReportsPage = lazy(() => import("@/pages/reports"));
-const SettingsPage = lazy(() => import("@/pages/settings"));
+const Users = lazy(() => import("@/pages/users"));
+const Computers = lazy(() => import("@/pages/computers"));
+const Groups = lazy(() => import("@/pages/groups"));
+const Directory = lazy(() => import("@/pages/directory"));
+const Reports = lazy(() => import("@/pages/reports"));
+const Settings = lazy(() => import("@/pages/settings"));
 
 export default function App() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex h-screen w-screen items-center justify-center bg-background text-sm text-muted-foreground">
-          Loading...
-        </div>
-      }
-    >
-      <Routes>
-        <Route element={<AppLayout />}>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/users" element={<UsersPage />} />
-          <Route path="/computers" element={<ComputersPage />} />
-          <Route path="/groups" element={<GroupsPage />} />
-          <Route path="/directory" element={<DirectoryPage />} />
-          <Route path="/reports" element={<ReportsPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-        </Route>
-      </Routes>
-    </Suspense>
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/users" element={<Users />} />
+        <Route path="/computers" element={<Computers />} />
+        <Route path="/groups" element={<Groups />} />
+        <Route path="/directory" element={<Directory />} />
+        <Route path="/reports" element={<Reports />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
   );
 }

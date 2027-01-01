@@ -1,524 +1,237 @@
-import { useState, useEffect, useCallback } from "react";
-import { cn } from "@/lib/utils";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import { FolderTree } from "@/components/shared/folder-tree";
+import { ErrorState, LoadingState } from "@/components/shared/states";
+import { Slice } from "@/components/rings/marks";
+import { Button } from "@/components/ui/button";
+import { Checkbox, SearchField, Switch, TextField } from "@/components/ui/field";
+import { useOuTree } from "@/hooks/use-ad-directory";
+import { disableLaunchAtStartup, enableLaunchAtStartup, isLaunchAtStartupEnabled } from "@/lib/autostart";
+import { isWithin } from "@/lib/dn";
+import { formatErrorMessage } from "@/lib/feedback";
+import { filterTree, type OuTreeNode } from "@/lib/ou-tree";
+import { readPref, WATCHED_GROUP_KEY, writePref } from "@/lib/prefs";
+import { getPreferredElevationUsername, setPreferredElevationUsername } from "@/lib/tauri-ad";
+import { WOODS, woodFor, type ThemeChoice } from "@/lib/theme";
+import { cn, plural } from "@/lib/utils";
 import { useCredentialStore } from "@/stores/credential-store";
 import { useOuScopeStore } from "@/stores/ou-scope-store";
-import {
-  disableLaunchAtStartup,
-  enableLaunchAtStartup,
-  isLaunchAtStartupEnabled,
-} from "@/lib/autostart";
-import {
-  getOuTree,
-  getPreferredElevationUsername,
-  setPreferredElevationUsername,
-} from "@/lib/tauri-ad";
-import { formatErrorMessage } from "@/lib/feedback";
-import { buildOuTree, type OuTreeNode } from "@/lib/ou-tree";
-import { parseAdJsonArray } from "@/lib/utils";
-import { toast } from "sonner";
-import {
-  WifiOff,
-  Loader2,
-  ChevronRight,
-  FolderTree,
-  Check,
-  Minus,
-  Info,
-  Power,
-  ShieldAlert,
-  User,
-  Save,
-} from "lucide-react";
 
 export default function SettingsPage() {
-  const isConnected = useCredentialStore((s) => s.isConnected);
-
   return (
-    <div className="p-6 max-w-[800px] mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight leading-none mb-2">Settings</h1>
-        <p className="text-sm text-muted-foreground">
-          Configure startup behavior and directory visibility for the application
-        </p>
-      </div>
-
-      <LaunchAtStartupSection />
-      <ElevationDefaultsSection />
-      {isConnected ? <OuScopeSection /> : <DisconnectedSettingsNotice />}
-    </div>
-  );
-}
-
-function LaunchAtStartupSection() {
-  const [enabled, setEnabled] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    (async () => {
-      try {
-        const current = await isLaunchAtStartupEnabled();
-        if (!cancelled) {
-          setEnabled(current);
-        }
-      } catch (err: any) {
-        if (!cancelled) {
-          toast.error(formatErrorMessage(err, "Failed to load startup setting"));
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const toggleStartup = useCallback(async () => {
-    setSaving(true);
-    try {
-      if (enabled) {
-        await disableLaunchAtStartup();
-        setEnabled(false);
-        toast.success("Launch at startup disabled");
-      } else {
-        await enableLaunchAtStartup();
-        setEnabled(true);
-        toast.success("Launch at startup enabled");
-      }
-    } catch (err: any) {
-      toast.error(formatErrorMessage(err, "Failed to update startup setting"));
-    } finally {
-      setSaving(false);
-    }
-  }, [enabled]);
-
-  const busy = loading || saving;
-
-  return (
-    <div className="rounded-lg border border-border bg-card overflow-hidden">
-      <div className="flex items-center justify-between p-4 border-b border-border">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10 shrink-0">
-            <Power className="w-4 h-4 text-primary" />
-          </div>
-          <div>
-            <p className="text-sm font-semibold">Launch at Startup</p>
-            <p className="text-2xs text-muted-foreground">
-              Start Canopy automatically when you sign in to Windows
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={toggleStartup}
-          role="switch"
-          aria-checked={enabled}
-          disabled={busy}
-          className={cn(
-            "relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:opacity-50",
-            enabled ? "bg-primary" : "bg-input"
-          )}
-          aria-label="Launch at startup"
-        >
-          <span
-            className={cn(
-              "inline-block h-4 w-4 rounded-full transition-transform shadow-sm",
-              enabled ? "bg-primary-foreground" : "bg-muted-foreground",
-              enabled ? "translate-x-6" : "translate-x-1"
-            )}
-          />
-        </button>
-      </div>
-
-      <div className="flex items-center justify-between gap-3 px-4 py-3 bg-secondary/20">
-        <div className="flex items-start gap-2.5">
-          <Info className="w-3.5 h-3.5 text-muted-foreground/60 mt-0.5 shrink-0" />
-          <p className="text-2xs text-muted-foreground leading-relaxed">
-            {loading
-              ? "Checking current startup registration..."
-              : enabled
-              ? "Canopy is currently registered to launch when Windows starts."
-              : "Canopy will only open when you launch it manually."}
-          </p>
-        </div>
-        {busy && <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />}
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto max-w-[860px] px-10 pb-20 pt-8 max-[1080px]:px-6">
+        <h1 className="pb-4 text-2xl">Settings</h1>
+        <Theme />
+        <Startup />
+        <AdminAccount />
+        <WatchedGroup />
+        <Folders />
       </div>
     </div>
   );
 }
 
-function ElevationDefaultsSection() {
-  const [username, setUsername] = useState("");
-
-  useEffect(() => {
-    setUsername(getPreferredElevationUsername());
-  }, []);
-
-  const handleSave = () => {
-    setPreferredElevationUsername(username);
-    toast.success(
-      username.trim()
-        ? "Elevation username saved"
-        : "Elevation username cleared"
-    );
-  };
-
+function Setting({ title, about, children, below }: { title: string; about: ReactNode; children?: ReactNode; below?: ReactNode }) {
   return (
-    <div className="rounded-lg border border-border bg-card overflow-hidden">
-      <div className="flex items-center gap-3 p-4 border-b border-border">
-        <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-warning/10 shrink-0">
-          <ShieldAlert className="w-4 h-4 text-warning" />
-        </div>
+    <section className="border-t py-7">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-x-12 max-[760px]:grid-cols-1">
         <div>
-          <p className="text-sm font-semibold">Elevation Defaults</p>
-          <p className="text-2xs text-muted-foreground">
-            Pre-fill the privileged username used for write operations
-          </p>
+          <h2 className="text-lg">{title}</h2>
+          <p className="mt-1 max-w-[48ch] text-soft">{about}</p>
         </div>
+        <div className="pt-0.5">{children}</div>
       </div>
+      {below}
+    </section>
+  );
+}
 
-      <div className="p-4 space-y-3">
-        <div className="space-y-1.5">
-          <label className="text-2xs font-mono font-medium uppercase tracking-[0.08em] text-muted-foreground">
-            Admin Username
+function Theme() {
+  const { theme, setTheme } = useCredentialStore();
+  const pick = (id: ThemeChoice) => ({ name: "theme", type: "radio", checked: theme === id, onChange: () => setTheme(id), className: "sr-only" }) as const;
+  return (
+    <section className="border-t py-7">
+      <h2 className="text-lg">Theme</h2>
+      <div role="radiogroup" aria-label="Theme" className="mt-4 grid grid-cols-4 gap-4 max-[760px]:grid-cols-2">
+        {WOODS.map((wood) => (
+          <label key={wood.id} className="has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4 has-[:focus-visible]:outline-accent rounded-lg">
+            <input {...pick(wood.id)} />
+            <span className={cn(wood.id, "block rounded-lg bg-page p-5 transition-shadow duration-150", theme === wood.id ? "shadow-[0_0_0_3px_var(--page),0_0_0_5px_var(--ring-out)]" : "shadow-[0_0_0_1px_var(--line-strong)]")}>
+              <Slice wood={wood.id} fine />
+            </span>
+            <span className="mt-3 flex items-baseline justify-between px-1">
+              <span className="font-semibold">{wood.name}</span>
+              <span className="text-sm text-soft">{wood.note}</span>
+            </span>
           </label>
-          <div className="relative max-w-sm">
-            <User className="input-leading-icon absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground/55" />
-            <input
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="administrator"
-              autoComplete="off"
-              name="preferred-elevation-username"
-              spellCheck={false}
-              autoCorrect="off"
-              autoCapitalize="none"
-              data-lpignore="true"
-              data-1p-ignore="true"
-              data-form-type="other"
-              className="input-base input-with-leading-icon w-full"
-            />
-          </div>
-        </div>
-
-        <div className="flex items-start justify-between gap-3">
-          <p className="text-2xs text-muted-foreground leading-relaxed max-w-[520px]">
-            This only changes the username pre-filled in the elevation prompt. Passwords are never stored.
-          </p>
-          <button
-            type="button"
-            onClick={handleSave}
-            className="inline-flex h-8 items-center gap-1.5 px-3 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 active:bg-primary/80 transition-colors"
-          >
-            <Save className="w-3.5 h-3.5" />
-            Save
-          </button>
-        </div>
+        ))}
       </div>
-    </div>
+      <div className="mt-5">
+        <Checkbox checked={theme === "system"} onChange={(on) => setTheme(on ? "system" : woodFor("system"))}>
+          Match Windows: Birch when it is light, Ebony when it is dark
+        </Checkbox>
+      </div>
+    </section>
   );
 }
 
-function DisconnectedSettingsNotice() {
-  return (
-    <div className="rounded-lg border border-border bg-card p-8 flex items-center justify-center gap-4">
-      <div className="flex items-center justify-center w-12 h-12 rounded-lg bg-secondary border border-border shrink-0">
-        <WifiOff className="w-5 h-5 text-muted-foreground/40" />
-      </div>
-      <div>
-        <p className="text-sm font-semibold text-foreground">Directory settings unavailable</p>
-        <p className="text-xs text-muted-foreground mt-1">
-          Connect to Active Directory to configure OU scope filtering.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-/* ─── OU Scope Configuration Section ─────────────────────────── */
-function OuScopeSection() {
-  const [tree, setTree] = useState<OuTreeNode[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const { enabledOus, scopeActive, setEnabledOus, setScopeActive } = useOuScopeStore();
-  const [localEnabled, setLocalEnabled] = useState<Set<string>>(new Set(enabledOus));
-  const [localActive, setLocalActive] = useState(scopeActive);
-  const [dirty, setDirty] = useState(false);
-
+function Startup() {
+  const [on, setOn] = useState<boolean | null>(null);
   useEffect(() => {
-    (async () => {
-      try {
-        const raw = await getOuTree();
-        const flat = parseAdJsonArray(raw);
-        const built = buildOuTree(flat);
-        setTree(built);
-      } catch (err: any) {
-        setError(formatErrorMessage(err, "Failed to load OU tree"));
-      } finally {
-        setLoading(false);
-      }
-    })();
+    isLaunchAtStartupEnabled().then(setOn, () => setOn(false));
   }, []);
-
-  const toggleOu = useCallback((dn: string) => {
-    setLocalEnabled((prev) => {
-      const next = new Set(prev);
-      if (next.has(dn)) {
-        next.delete(dn);
-      } else {
-        next.add(dn);
-      }
-      return next;
-    });
-    setDirty(true);
-  }, []);
-
-  const toggleScopeActive = useCallback(() => {
-    setLocalActive((prev) => !prev);
-    setDirty(true);
-  }, []);
-
-  const handleSave = () => {
-    setEnabledOus(localEnabled);
-    setScopeActive(localActive);
-    setDirty(false);
-    toast.success("OU scope settings saved");
+  const change = async (next: boolean) => {
+    setOn(next);
+    try {
+      await (next ? enableLaunchAtStartup() : disableLaunchAtStartup());
+      toast.success(next ? "Canopy will open when you sign in" : "Canopy will not open by itself");
+    } catch (error) {
+      setOn(!next);
+      toast.error(formatErrorMessage(error, "Windows did not save that setting"));
+    }
   };
-
-  const handleReset = () => {
-    setLocalEnabled(new Set(enabledOus));
-    setLocalActive(scopeActive);
-    setDirty(false);
-  };
-
-  // Count all OUs in tree
-  const countOus = (nodes: OuTreeNode[]): number =>
-    nodes.reduce((acc, n) => acc + 1 + countOus(n.children), 0);
-  const totalOus = countOus(tree);
-
-  if (loading) {
-    return (
-      <div className="rounded-lg border border-border bg-card p-8 flex items-center justify-center gap-3">
-        <Loader2 className="w-4 h-4 animate-spin text-primary" />
-        <span className="text-sm text-muted-foreground">Loading organizational units...</span>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-4">
-        <p className="text-sm font-semibold text-destructive">Failed to load OU tree</p>
-        <p className="text-xs text-muted-foreground mt-1">{error}</p>
-      </div>
-    );
-  }
-
   return (
-    <div className="rounded-lg border border-border bg-card overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-border">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10 shrink-0">
-            <FolderTree className="w-4 h-4 text-primary" />
-          </div>
-          <div>
-            <p className="text-sm font-semibold">OU Scope</p>
-            <p className="text-2xs text-muted-foreground">
-              Restrict the interface to specific organizational units
-            </p>
-          </div>
-        </div>
-
-        {/* Enable/disable toggle */}
-        <button
-          onClick={toggleScopeActive}
-          role="switch"
-          aria-checked={localActive}
-          aria-label="Limit to OU scope"
-          className={cn(
-            "relative inline-flex h-6 w-11 items-center rounded-full transition-colors",
-            localActive ? "bg-primary" : "bg-input"
-          )}
-        >
-          <span
-            className={cn(
-              "inline-block h-4 w-4 rounded-full transition-transform shadow-sm",
-              localActive ? "bg-primary-foreground" : "bg-muted-foreground",
-              localActive ? "translate-x-6" : "translate-x-1"
-            )}
-          />
-        </button>
+    <Setting title="Open at sign-in" about="Start Canopy when you sign in to Windows.">
+      <div className="flex justify-end max-[760px]:mt-3 max-[760px]:justify-start">
+        <Switch label="Open at sign-in" checked={!!on} disabled={on === null} onChange={change} />
       </div>
-
-      {/* Info banner */}
-      {!localActive && (
-        <div className="flex items-start gap-2.5 px-4 py-3 bg-secondary/30 border-b border-border">
-          <Info className="w-3.5 h-3.5 text-muted-foreground/60 mt-0.5 shrink-0" />
-          <p className="text-2xs text-muted-foreground leading-relaxed">
-            Scope filtering is disabled. All organizational units are visible. Enable the toggle above to restrict visibility.
-          </p>
-        </div>
-      )}
-
-      {/* Tree */}
-      <div
-        className={cn(
-          "p-3 max-h-[480px] overflow-auto transition-opacity",
-          !localActive && "opacity-40 pointer-events-none"
-        )}
-      >
-        {tree.length === 0 ? (
-          <p className="text-sm text-muted-foreground text-center py-4">
-            No organizational units found
-          </p>
-        ) : (
-          <div className="space-y-0.5">
-            {tree.map((node) => (
-              <OuTreeItem
-                key={node.dn}
-                node={node}
-                enabled={localEnabled}
-                onToggle={toggleOu}
-                depth={0}
-              />
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Footer */}
-      <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-secondary/20">
-        <p className="text-2xs text-muted-foreground font-mono">
-          {localEnabled.size} of {totalOus} OUs selected
-        </p>
-        <div className="flex items-center gap-2">
-          {dirty && (
-            <button
-              onClick={handleReset}
-              className="h-7 px-3 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
-            >
-              Discard
-            </button>
-          )}
-          <button
-            onClick={handleSave}
-            disabled={!dirty}
-            className="h-8 px-3 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 active:bg-primary/80 disabled:opacity-50 transition-colors"
-          >
-            Save
-          </button>
-        </div>
-      </div>
-    </div>
+    </Setting>
   );
 }
 
-/* ─── OU Tree Item (recursive) ───────────────────────────────── */
-function OuTreeItem({
-  node,
-  enabled,
-  onToggle,
-  depth,
-}: {
-  node: OuTreeNode;
-  enabled: Set<string>;
-  onToggle: (dn: string) => void;
-  depth: number;
-}) {
-  const [expanded, setExpanded] = useState(depth < 1);
-  const hasChildren = node.children.length > 0;
-  const isChecked = enabled.has(node.dn);
-
-  // Determine partial state: some descendants checked but not this node
-  const getCheckState = (): "checked" | "partial" | "unchecked" => {
-    if (isChecked) return "checked";
-    if (hasChildren && hasCheckedDescendant(node, enabled)) return "partial";
-    return "unchecked";
-  };
-  const checkState = getCheckState();
-
+/** A text box that saves when you press Enter or click Save. */
+function SavedText({ label, hint, placeholder, read, save }: { label: string; hint: string; placeholder: string; read: () => string; save: (value: string) => void }) {
+  const [saved, setSaved] = useState(read);
+  const [text, setText] = useState(saved);
   return (
-    <div>
-      <div
-        className={cn(
-          "flex items-center gap-1.5 h-8 rounded-md px-1.5 hover:bg-secondary/60 transition-colors group",
-        )}
-        style={{ paddingLeft: depth * 20 + 6 }}
-      >
-        {/* Expand/collapse arrow */}
-        <button
-          onClick={() => hasChildren && setExpanded(!expanded)}
-          className={cn(
-            "flex items-center justify-center w-5 h-5 rounded shrink-0",
-            hasChildren
-              ? "text-muted-foreground hover:text-foreground"
-              : "invisible"
-          )}
-        >
-          <ChevronRight
-            className={cn(
-              "w-3 h-3 transition-transform duration-150",
-              expanded && "rotate-90"
-            )}
-          />
-        </button>
-
-        {/* Checkbox */}
-        <button
-          onClick={() => onToggle(node.dn)}
-          className={cn(
-            "flex items-center justify-center w-4 h-4 rounded border shrink-0 transition-colors",
-            checkState === "checked"
-              ? "bg-primary border-primary text-primary-foreground"
-              : checkState === "partial"
-                ? "bg-primary/20 border-primary/50 text-primary"
-                : "border-border hover:border-primary/50"
-          )}
-        >
-          {checkState === "checked" && <Check className="w-2.5 h-2.5" />}
-          {checkState === "partial" && <Minus className="w-2.5 h-2.5" />}
-        </button>
-
-        {/* Label */}
-        <span
-          className="text-xs font-medium truncate cursor-default select-none"
-          onClick={() => onToggle(node.dn)}
-        >
-          {node.name}
-        </span>
-      </div>
-
-      {/* Children */}
-      {expanded && hasChildren && (
-        <div>
-          {node.children.map((child) => (
-            <OuTreeItem
-              key={child.dn}
-              node={child}
-              enabled={enabled}
-              onToggle={onToggle}
-              depth={depth + 1}
-            />
-          ))}
-        </div>
-      )}
-    </div>
+    <form
+      className="flex items-start gap-2.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const value = text.trim();
+        save(value);
+        setSaved(value);
+        setText(value);
+        toast.success(value ? `${label} saved` : `${label} cleared`);
+      }}
+    >
+      <TextField className="flex-1" label={label} hint={hint} placeholder={placeholder} mono value={text} onChange={(e) => setText(e.target.value)} />
+      <Button type="submit" className="mt-7" disabled={text.trim() === saved}>
+        Save
+      </Button>
+    </form>
   );
 }
 
-function hasCheckedDescendant(node: OuTreeNode, enabled: Set<string>): boolean {
-  for (const child of node.children) {
-    if (enabled.has(child.dn)) return true;
-    if (hasCheckedDescendant(child, enabled)) return true;
-  }
-  return false;
+function AdminAccount() {
+  return (
+    <Setting title="Admin account" about="Filled in for you when a change needs an admin sign-in. Canopy never saves the password.">
+      <SavedText
+        label="Admin username"
+        hint="Blank means the account you are signed in with."
+        placeholder="admin.username"
+        read={getPreferredElevationUsername}
+        save={setPreferredElevationUsername}
+      />
+    </Setting>
+  );
+}
+
+function WatchedGroup() {
+  return (
+    <Setting title="Watched group" about="Lists the people in one group on Home, such as a group for overdue training.">
+      <SavedText
+        label="Group name"
+        hint="Blank hides the list."
+        placeholder="Training-Overdue"
+        read={() => readPref(WATCHED_GROUP_KEY)}
+        save={(value) => writePref(WATCHED_GROUP_KEY, value)}
+      />
+    </Setting>
+  );
+}
+
+const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
+
+function Folders() {
+  const connected = useCredentialStore((s) => s.isConnected);
+  const { enabledOus, scopeActive, setEnabledOus, setScopeActive } = useOuScopeStore();
+  const [draft, setDraft] = useState(enabledOus);
+  const [search, setSearch] = useState("");
+  const { tree, isPending, error, refetch } = useOuTree();
+  const shown = useMemo(() => filterTree(tree, search), [tree, search]);
+  const changed = !sameSet(draft, enabledOus);
+
+  // A ticked folder covers everything inside it, so the folders below follow it.
+  const cover = (node: OuTreeNode) => [...draft].find((dn) => dn !== node.dn && isWithin(node.dn, dn));
+  const partly = (node: OuTreeNode) => [...draft].some((dn) => dn !== node.dn && isWithin(dn, node.dn));
+  const toggle = (node: OuTreeNode) => {
+    if (cover(node)) return;
+    const next = new Set([...draft].filter((dn) => !isWithin(dn, node.dn)));
+    if (!draft.has(node.dn)) next.add(node.dn);
+    setDraft(next);
+  };
+
+  return (
+    <Setting
+      title="Folders to show"
+      about="Limit Canopy to part of the domain. Lists, reports and counts leave out everything else. Quick search on Home still finds everyone."
+      below={
+        scopeActive && (
+          <div className="mt-5">
+            {!connected ? (
+              <p className="text-soft">Connect to a domain to pick folders.</p>
+            ) : error ? (
+              <ErrorState title="Could not load the folders" error={error} onRetry={refetch} />
+            ) : isPending ? (
+              <LoadingState label="Loading folders" />
+            ) : (
+              <>
+                <div className="flex items-center gap-3">
+                  <SearchField value={search} onChange={setSearch} label="Find a folder" placeholder="Find a folder" className="max-w-xs flex-1" />
+                  <p className="ml-auto text-soft">{draft.size ? `${plural(draft.size, "folder")} picked` : "None picked, so everything shows"}</p>
+                  {changed && (
+                    <Button look="ghost" onClick={() => setDraft(enabledOus)}>
+                      Undo
+                    </Button>
+                  )}
+                  <Button
+                    look="primary"
+                    disabled={!changed}
+                    onClick={() => {
+                      setEnabledOus(draft);
+                      toast.success(draft.size ? `Canopy now shows ${plural(draft.size, "folder")}` : "Canopy now shows the whole domain");
+                    }}
+                  >
+                    Save
+                  </Button>
+                </div>
+                <div className="mt-3 max-h-[420px] overflow-y-auto rounded-lg bg-sunken p-2">
+                  <FolderTree
+                    nodes={shown}
+                    label="Folders to show"
+                    expandAll={!!search.trim()}
+                    onSelect={toggle}
+                    before={(node) => {
+                      const covered = !!cover(node);
+                      return (
+                        <span onClick={(e) => e.stopPropagation()} className="mr-1.5">
+                          <Checkbox label={`Show ${node.name}`} checked={covered || draft.has(node.dn)} partial={partly(node)} disabled={covered} onChange={() => toggle(node)} />
+                        </span>
+                      );
+                    }}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+        )
+      }
+    >
+      <div className="flex justify-end max-[760px]:mt-3 max-[760px]:justify-start">
+        <Switch label="Limit the folders Canopy shows" checked={scopeActive} onChange={setScopeActive} />
+      </div>
+    </Setting>
+  );
 }

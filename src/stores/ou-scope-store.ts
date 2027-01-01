@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { isWithin } from "@/lib/dn";
+import { writePref } from "@/lib/prefs";
 
 interface OuScopeState {
   /** Set of OU distinguished names that are enabled (visible). Empty = all visible. */
@@ -28,13 +30,7 @@ function loadFromStorage(): { enabledOus: Set<string>; scopeActive: boolean } {
 }
 
 function saveToStorage(enabledOus: Set<string>, scopeActive: boolean) {
-  localStorage.setItem(
-    "ou-scope",
-    JSON.stringify({
-      enabledOus: Array.from(enabledOus),
-      scopeActive,
-    })
-  );
+  writePref("ou-scope", JSON.stringify({ enabledOus: [...enabledOus], scopeActive }));
 }
 
 const initial = loadFromStorage();
@@ -56,14 +52,6 @@ export const useOuScopeStore = create<OuScopeState>((set, get) => ({
   isOuVisible: (dn) => {
     const state = get();
     if (!state.scopeActive || state.enabledOus.size === 0) return true;
-    // Check if this OU or any of its ancestors is enabled
-    const dnLower = dn.toLowerCase();
-    for (const enabled of state.enabledOus) {
-      const enabledLower = enabled.toLowerCase();
-      if (dnLower === enabledLower || dnLower.endsWith("," + enabledLower)) {
-        return true;
-      }
-    }
-    return false;
+    return [...state.enabledOus].some((enabled) => isWithin(dn, enabled));
   },
 }));

@@ -1,3 +1,5 @@
+import { parentDn } from "@/lib/dn";
+
 export interface FlatOu {
   dn: string;
   name: string;
@@ -30,8 +32,8 @@ export function buildOuTree(flatOus: FlatOu[]): OuTreeNode[] {
 
   for (const ou of flatOus) {
     const node = nodeMap.get(ou.dn.toLowerCase())!;
-    const parentDn = getParentDn(ou.dn);
-    const parentNode = parentDn ? nodeMap.get(parentDn.toLowerCase()) : undefined;
+    const above = parentDn(ou.dn);
+    const parentNode = above ? nodeMap.get(above.toLowerCase()) : undefined;
 
     if (parentNode) {
       parentNode.children.push(node);
@@ -50,8 +52,13 @@ export function buildOuTree(flatOus: FlatOu[]): OuTreeNode[] {
   return roots;
 }
 
-function getParentDn(dn: string): string | null {
-  const idx = dn.indexOf(",");
-  if (idx === -1) return null;
-  return dn.substring(idx + 1);
+/** Every folder in the tree whose name or path matches, with the folders above it. */
+export function filterTree(nodes: OuTreeNode[], term: string): OuTreeNode[] {
+  const wanted = term.trim().toLowerCase();
+  if (!wanted) return nodes;
+  return nodes.flatMap((node) => {
+    if (node.name.toLowerCase().includes(wanted)) return [node];
+    const children = filterTree(node.children, term);
+    return children.length ? [{ ...node, children }] : [];
+  });
 }

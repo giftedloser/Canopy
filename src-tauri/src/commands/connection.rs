@@ -71,16 +71,17 @@ pub(crate) const DASHBOARD_STATS_SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
 $s = [string]$params.server
 $ouScopes = @($params.ouScopes)
-function Count-Safely([ScriptBlock] $op) {
+# A count that fails comes back as null. Zero would read as "all clear".
+function Get-CountOrNull([ScriptBlock] $op) {
     try {
         return & $op
     } catch {
-        return 0
+        return $null
     }
 }
 
 function Get-DashboardUsers {
-    $properties = @('Enabled','LockedOut','LastLogonDate','PasswordNeverExpires','msDS-UserPasswordExpiryTimeComputed')
+    $properties = @('DisplayName','Department','AccountLockoutTime','Enabled','LockedOut','LastLogonDate','PasswordNeverExpires','msDS-UserPasswordExpiryTimeComputed')
     if ($ouScopes.Count -eq 0) {
         return Get-ADUser -Filter * -Server $s -Properties $properties
     }
@@ -118,67 +119,75 @@ $enabledUsers = 0
 $disabledUsers = 0
 $lockedUsers = 0
 $expiringPasswords = 0
+$expiredPasswords = 0
 $inactiveUsers = 0
 $neverLoggedIn = 0
 $passwordNeverExpires = 0
+$lockedAccounts = @()
+$folders = @{}
 
-try {
-    $expiringCutoff = (Get-Date).AddDays(14)
-    $inactiveCutoff = (Get-Date).AddDays(-90)
-    $users = @(Get-DashboardUsers)
+$now = Get-Date
+$expiringCutoff = (Get-Date).AddDays(14)
+$inactiveCutoff = (Get-Date).AddDays(-90)
+$users = @(Get-DashboardUsers)
 
-    $totalUsers = $users.Count
+$totalUsers = $users.Count
 
-    foreach ($user in $users) {
-        if ($user.Enabled) {
-            $enabledUsers++
+foreach ($user in $users) {
+    # The folder is everything after the first comma that is not part of the name.
+    $folder = [regex]::Replace([string]$user.DistinguishedName, '^(?:\\.|[^,\\])*,', '')
+    $folders[$folder] = 1 + [int]$folders[$folder]
 
-            if ($user.PasswordNeverExpires) {
-                $passwordNeverExpires++
-            }
+    if ($user.Enabled) {
+        $enabledUsers++
 
-            if ($user.LastLogonDate) {
-                if ($user.LastLogonDate -lt $inactiveCutoff) {
-                    $inactiveUsers++
-                }
-            } else {
-                $neverLoggedIn++
-            }
+        if ($user.PasswordNeverExpires) {
+            $passwordNeverExpires++
+        }
 
-            if (-not $user.PasswordNeverExpires) {
-                $expiryRaw = $user.'msDS-UserPasswordExpiryTimeComputed'
-                if ($expiryRaw -gt 0) {
-                    try {
-                        $expiry = [datetime]::FromFileTime($expiryRaw)
-                        if ($expiry -le $expiringCutoff) {
-                            $expiringPasswords++
-                        }
-                    } catch {
-                        # Ignore invalid expiry values
-                    }
-                }
+        if ($user.LastLogonDate) {
+            if ($user.LastLogonDate -lt $inactiveCutoff) {
+                $inactiveUsers++
             }
         } else {
-            $disabledUsers++
+            $neverLoggedIn++
         }
 
-        if ($user.LockedOut) {
-            $lockedUsers++
+        if (-not $user.PasswordNeverExpires) {
+            $expiryRaw = $user.'msDS-UserPasswordExpiryTimeComputed'
+            if ($expiryRaw -gt 0) {
+                try {
+                    $expiry = [datetime]::FromFileTime($expiryRaw)
+                    if ($expiry -lt $now) {
+                        $expiredPasswords++
+                    } elseif ($expiry -le $expiringCutoff) {
+                        $expiringPasswords++
+                    }
+                } catch {
+                    # Ignore invalid expiry values
+                }
+            }
         }
+    } else {
+        $disabledUsers++
     }
-} catch {
-    $totalUsers = 0
-    $enabledUsers = 0
-    $disabledUsers = 0
-    $lockedUsers = 0
-    $expiringPasswords = 0
-    $inactiveUsers = 0
-    $neverLoggedIn = 0
-    $passwordNeverExpires = 0
+
+    if ($user.LockedOut) {
+        $lockedUsers++
+        $lockedAccounts += $user
+    }
 }
 
-$totalComputers = Count-Safely { Get-DashboardComputerCount }
-$totalGroups = Count-Safely { Get-DashboardGroupCount }
+# Newest lockouts first, capped so a mass lockout stays readable.
+$lockedList = @($lockedAccounts |
+    Sort-Object -Property @(
+        @{ Expression = { if ($_.AccountLockoutTime) { ([datetime]$_.AccountLockoutTime).Ticks } else { [long]0 } }; Descending = $true },
+        @{ Expression = { [string]$_.Name }; Descending = $false }
+    ) |
+    Select-Object -First 50 -Property Name,SamAccountName,DisplayName,Department,AccountLockoutTime,LastLogonDate,DistinguishedName)
+
+$totalComputers = Get-CountOrNull { Get-DashboardComputerCount }
+$totalGroups = Get-CountOrNull { Get-DashboardGroupCount }
 
 @{
     total_users = $totalUsers
@@ -188,10 +197,15 @@ $totalGroups = Count-Safely { Get-DashboardGroupCount }
     total_computers = $totalComputers
     total_groups = $totalGroups
     expiring_passwords = $expiringPasswords
+    expired_passwords = $expiredPasswords
     inactive_users = $inactiveUsers
     never_logged_in = $neverLoggedIn
     password_never_expires = $passwordNeverExpires
-} | ConvertTo-Json
+    locked_accounts = @($lockedList)
+    folders = @($folders.GetEnumerator() |
+        Sort-Object -Property @{ Expression = { $_.Value }; Descending = $true }, @{ Expression = { $_.Key } } |
+        Select-Object -First 200 -Property @{Name='dn';Expression={[string]$_.Key}},@{Name='users';Expression={[int]$_.Value}})
+} | ConvertTo-Json -Depth 4
 "#;
 
 #[tauri::command]
@@ -246,8 +260,9 @@ fn parse_connection_json(raw: &str) -> Result<Value, String> {
         serde_json::from_str::<Value>(inner.trim())
             .map_err(|e| format!("Connection response was not valid JSON: {}", e))?
     } else {
-        let sample = if cleaned.len() > 220 {
-            format!("{}...", &cleaned[..220])
+        // Cut by character: slicing bytes would panic inside an accented one.
+        let sample = if cleaned.chars().count() > 220 {
+            format!("{}...", cleaned.chars().take(220).collect::<String>())
         } else {
             cleaned
         };
