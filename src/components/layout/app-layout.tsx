@@ -1,368 +1,104 @@
-import { useState, useEffect, useRef } from "react";
-import { Outlet, useLocation } from "react-router-dom";
-import { cn } from "@/lib/utils";
-import { getStoredLastActiveServer, useCredentialStore } from "@/stores/credential-store";
-import { Sidebar } from "./sidebar";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import * as Tooltip from "@radix-ui/react-tooltip";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { toast, Toaster } from "sonner";
 import { CredentialDialog } from "@/components/credentials/credential-dialog";
 import { ElevationDialog } from "@/components/credentials/elevation-dialog";
+import { ErrorBoundary } from "@/components/layout/error-boundary";
+import { PAGES, TopBar } from "@/components/layout/top-bar";
+import { ActionDialogs } from "@/components/shared/object-action-dialogs";
 import { SearchCommand } from "@/components/shared/search-command";
-import { testConnection } from "@/lib/tauri-ad";
-import { normalizeConnectionPayload } from "@/lib/connection-response";
+import { LoadingState, NotConnected } from "@/components/shared/states";
 import { formatErrorMessage } from "@/lib/feedback";
-import {
-  closeAppWindow,
-  getWindowMaximizedState,
-  minimizeAppWindow,
-  onWindowResized,
-  startAppWindowDragging,
-  supportsCustomWindowShell,
-  toggleAppWindowMaximize,
-} from "@/lib/window-shell";
-import {
-  Search,
-  Sun,
-  Moon,
-  Star,
-  TreePine,
-  WifiOff,
-  Loader2,
-  ChevronRight,
-  RefreshCw,
-  X,
-} from "lucide-react";
-import { Toaster, toast } from "sonner";
-import { queryClient } from "@/lib/query-client";
+import { useConnectionStore } from "@/stores/connection-dialog-store";
+import { useCredentialStore } from "@/stores/credential-store";
 
-const routeLabels: Record<string, string> = {
-  "/":          "Dashboard",
-  "/users":     "Users",
-  "/computers": "Computers",
-  "/groups":    "Groups",
-  "/reports":   "Reports",
-  "/directory": "Directory",
-  "/settings":  "Settings",
-};
-
-const routeRefreshKeys: Record<string, string[]> = {
+/** What F5 reloads on each page. */
+const PAGE_QUERIES: Record<string, string[]> = {
   "/": ["dashboard-stats", "computer-os-breakdown", "group-members"],
-  "/users": ["users-snapshot", "user-detail"],
-  "/computers": ["computers-snapshot", "computer-detail"],
+  "/users": ["users-snapshot", "user-detail", "user-groups"],
+  "/computers": ["computers-snapshot", "computer-detail", "computer-groups"],
   "/groups": ["groups", "group-members", "group-member-counts"],
-  "/reports": ["report"],
-  "/directory": ["ou-tree", "ou-contents"],
-  "/settings": [],
+  "/directory": ["ou-tree", "ou-contents", "user-detail", "computer-detail"],
+  "/reports": ["report", "user-detail", "computer-detail"],
 };
 
 export function AppLayout() {
-  const [collapsed, setCollapsed]       = useState(false);
-  const [showCredentials, setShowCredentials] = useState(false);
-  const [showSearch, setShowSearch]     = useState(false);
-  const [autoConnecting, setAutoConnecting] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [isWindowMaximized, setIsWindowMaximized] = useState(false);
-  const location = useLocation();
-  const hasCustomWindowShell = supportsCustomWindowShell();
+  const [searching, setSearching] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const connected = useCredentialStore((s) => s.isConnected);
+  const connectAtStart = useConnectionStore((s) => s.connectAtStart);
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const fetching = useIsFetching({ predicate: (q) => (PAGE_QUERIES[pathname] ?? []).includes(String(q.queryKey[0])) });
 
-  const {
-    isConnected,
-    connectionInfo,
-    theme,
-    toggleTheme,
-    disconnect,
-    connectIntegratedSuccess,
-    setServerOverride,
-  } = useCredentialStore();
+  useEffect(() => void connectAtStart(), [connectAtStart]);
 
-  const pageLabel = routeLabels[location.pathname] ?? "";
-
-  // Auto-connect on startup — silently try integrated auth before showing any dialog
-  const hasAttemptedAutoConnect = useRef(false);
-  useEffect(() => {
-    if (hasAttemptedAutoConnect.current || isConnected) {
-      setAutoConnecting(false);
-      return;
+  // Marks the page's data as old and waits only for what is on screen.
+  const refresh = useCallback(async () => {
+    const keys = PAGE_QUERIES[pathname];
+    if (!connected || !keys) return;
+    setRefreshing(true);
+    try {
+      await Promise.all(keys.map((key) => client.invalidateQueries({ queryKey: [key] }, { throwOnError: true })));
+    } catch (error) {
+      toast.error(`Could not refresh. ${formatErrorMessage(error, "")}`);
+    } finally {
+      setRefreshing(false);
     }
-    hasAttemptedAutoConnect.current = true;
-
-    (async () => {
-      try {
-        const lastServer = getStoredLastActiveServer();
-        const result = lastServer
-          ? await testConnection(lastServer).catch(() => testConnection())
-          : await testConnection();
-        const normalized = normalizeConnectionPayload(result, lastServer || undefined);
-        connectIntegratedSuccess(normalized);
-        setServerOverride("");
-      } catch {
-        // Auto-connect failed — show the manual dialog so the user can specify a DC
-        setShowCredentials(true);
-      } finally {
-        setAutoConnecting(false);
-      }
-    })();
-  }, [connectIntegratedSuccess, isConnected, setServerOverride]);
-
-  // Cmd+K global shortcut
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-        e.preventDefault();
-        setShowSearch(true);
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, []);
+  }, [client, connected, pathname]);
 
   useEffect(() => {
-    if (!hasCustomWindowShell) return;
-
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-
-    const syncMaximizeState = async () => {
-      const maximized = await getWindowMaximizedState().catch(() => false);
-      if (!cancelled) {
-        setIsWindowMaximized(maximized);
+    const onKey = (event: KeyboardEvent) => {
+      const ctrl = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (ctrl && key === "k") {
+        event.preventDefault();
+        setSearching(true);
+      } else if (event.key === "F5" || (ctrl && key === "r")) {
+        // A real reload would drop the connection.
+        event.preventDefault();
+        void refresh();
+      } else if (ctrl && !event.shiftKey && !event.altKey && PAGES[Number(key) - 1]) {
+        event.preventDefault();
+        navigate(PAGES[Number(key) - 1].to);
       }
     };
-
-    void syncMaximizeState();
-    void onWindowResized(syncMaximizeState).then((dispose) => {
-      if (cancelled) {
-        dispose();
-        return;
-      }
-      unlisten = dispose;
-    });
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [hasCustomWindowShell]);
-
-  const handleTitleBarMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (!hasCustomWindowShell || event.button !== 0) return;
-
-    if (event.detail === 2) {
-      void toggleAppWindowMaximize()
-        .then(() => getWindowMaximizedState())
-        .then(setIsWindowMaximized)
-        .catch(() => {});
-      return;
-    }
-
-    void startAppWindowDragging().catch(() => {});
-  };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navigate, refresh]);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden">
-      <Sidebar
-        collapsed={collapsed}
-        onToggle={() => setCollapsed(!collapsed)}
-        onTitleBarMouseDown={handleTitleBarMouseDown}
-      />
-
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Header */}
-        <header
-          className="flex items-center h-[52px] px-4 border-b border-border bg-background shrink-0"
-        >
-          {/* Left: breadcrumb */}
-          <div className="flex items-center gap-2 min-w-0">
-            {/* Search button */}
-            <button
-              onClick={() => setShowSearch(true)}
-              type="button"
-              aria-label="Search the directory (Ctrl+K)"
-              className="interactive-control group flex items-center gap-2 h-8 pl-2.5 pr-1.5 rounded-md border border-input bg-card hover:border-muted-foreground/50 text-muted-foreground text-xs"
-            >
-              <Search className="w-3.5 h-3.5 group-hover:text-foreground transition-colors" />
-              <span className="hidden sm:inline min-w-[120px] text-left">Search</span>
-              <span className="hidden sm:flex items-center gap-0.5">
-                <kbd>Ctrl</kbd>
-                <kbd>K</kbd>
-              </span>
-            </button>
-
-            {/* Page breadcrumb */}
-            {pageLabel && (
-              <div
-                className="flex items-center gap-2 min-w-0 select-none"
-                onMouseDown={handleTitleBarMouseDown}
-              >
-                <ChevronRight aria-hidden className="w-3 h-3 text-muted-foreground" />
-                <span className="text-sm font-medium text-foreground">{pageLabel}</span>
-              </div>
-            )}
-          </div>
-
-          <div
-            className="flex-1 h-full min-w-[32px]"
-            onMouseDown={handleTitleBarMouseDown}
-          />
-
-          {/* Right: status + theme */}
-          <div className="flex items-center gap-1.5 pl-3">
-            {/* Refresh button */}
-            {isConnected && (
-              <button
-                onClick={async () => {
-                  setIsRefreshing(true);
-                  try {
-                    const queryKeys = routeRefreshKeys[location.pathname] ?? [];
-
-                    if (queryKeys.length === 0) {
-                      return;
-                    }
-
-                    await Promise.all(
-                      queryKeys.map((queryKey) =>
-                        queryClient.refetchQueries({
-                          queryKey: [queryKey],
-                          type: "all",
-                        })
-                      )
-                    );
-                    toast.success("Page refreshed");
-                  } catch (error: unknown) {
-                    toast.error(formatErrorMessage(error, "Refresh failed"));
-                  } finally {
-                    setIsRefreshing(false);
-                  }
-                }}
-                disabled={isRefreshing}
-                className="flex items-center justify-center w-8 h-8 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary disabled:opacity-50 transition-colors"
-                title="Refresh this page"
-                aria-label="Refresh this page"
-              >
-                <RefreshCw className={cn("w-3.5 h-3.5", isRefreshing && "animate-spin")} />
-              </button>
-            )}
-
-            {/* Connection button */}
-            <button
-              onClick={() => {
-                if (autoConnecting) return;
-                if (isConnected) {
-                  disconnect();
-                  setShowCredentials(true);
-                } else {
-                  setShowCredentials(true);
-                }
-              }}
-              disabled={autoConnecting}
-              className={cn(
-                "group flex items-center gap-2 h-8 px-2.5 rounded-md text-xs font-medium transition-colors",
-                autoConnecting
-                  ? "text-muted-foreground"
-                  : isConnected
-                    ? "text-muted-foreground hover:bg-secondary hover:text-foreground"
-                    : "text-destructive hover:bg-destructive/10"
-              )}
-            >
-              {autoConnecting ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
-                  <span>Connecting...</span>
-                </>
-              ) : isConnected ? (
-                <>
-                  {/* Animated pulse dot */}
-                  <span aria-hidden className="inline-flex rounded-full h-1.5 w-1.5 shrink-0 bg-success" />
-                  <span className="font-mono text-2xs max-w-[120px] truncate">
-                    {connectionInfo?.connectedAs || "Connected"}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <WifiOff className="w-3.5 h-3.5" />
-                  <span>Connect</span>
-                </>
-              )}
-            </button>
-
-            <div className="w-px h-4 bg-border" />
-
-            {/* Theme toggle */}
-            <button
-              onClick={toggleTheme}
-              aria-label="Change theme"
-              className="flex items-center justify-center w-8 h-8 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
-              title={
-                theme === "light" ? "Switch to dark" :
-                theme === "dark" ? "Switch to midnight" :
-                theme === "midnight" ? "Switch to forest" :
-                "Switch to light"
-              }
-            >
-              {theme === "light" ? <Moon className="w-3.5 h-3.5" /> :
-               theme === "dark" ? <Star className="w-3.5 h-3.5" /> :
-               theme === "midnight" ? <TreePine className="w-3.5 h-3.5" /> :
-               <Sun className="w-3.5 h-3.5" />}
-            </button>
-
-            {hasCustomWindowShell && (
-              <>
-                <div className="w-px h-4 bg-border" />
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => void minimizeAppWindow()}
-                    className="window-control-button"
-                    title="Minimize"
-                    aria-label="Minimize window"
-                  >
-                    <span className="block h-px w-3 bg-current" />
-                  </button>
-                  <button
-                    onClick={() =>
-                      void toggleAppWindowMaximize().then(() => {
-                        void getWindowMaximizedState().then(setIsWindowMaximized).catch(() => {});
-                      })
-                    }
-                    className="window-control-button"
-                    title={isWindowMaximized ? "Restore" : "Maximize"}
-                    aria-label={isWindowMaximized ? "Restore window" : "Maximize window"}
-                  >
-                    {isWindowMaximized ? (
-                      <span className="relative block h-3 w-3">
-                        <span className="absolute right-0 top-0 h-[8px] w-[8px] border border-current bg-transparent" />
-                        <span className="absolute bottom-0 left-0 h-[8px] w-[8px] border border-current bg-transparent" />
-                      </span>
-                    ) : (
-                      <span className="block h-3 w-3 border border-current" />
-                    )}
-                  </button>
-                  <button
-                    onClick={() => void closeAppWindow()}
-                    className="window-control-button window-control-close"
-                    title="Close"
-                    aria-label="Close window"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </header>
-
-        {/* Main content */}
-        <main className="flex-1 overflow-auto">
-          <Outlet />
+    <Tooltip.Provider delayDuration={450} skipDelayDuration={200}>
+      <div className="flex h-full flex-col">
+        <TopBar onSearch={() => setSearching(true)} onRefresh={refresh} refreshing={refreshing || (fetching > 0 && connected)} />
+        <main className="relative min-h-0 flex-1">
+          <ErrorBoundary key={pathname}>
+            <Suspense fallback={<LoadingState className="h-full" />}>
+              {connected || pathname === "/settings" ? <Outlet /> : <NotConnected />}
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
-
-      {/* Modals */}
-      <CredentialDialog open={showCredentials && !autoConnecting} onOpenChange={setShowCredentials} />
+      <SearchCommand open={searching} onClose={() => setSearching(false)} />
+      <ActionDialogs />
+      <CredentialDialog />
       <ElevationDialog />
-      <SearchCommand open={showSearch} onOpenChange={setShowSearch} />
       <Toaster
-        theme={theme === "light" ? "light" : "dark"}
-        position="bottom-right"
-        toastOptions={{ className: "font-sans text-sm rounded-lg border border-border" }}
+        position="bottom-center"
+        offset={28}
+        visibleToasts={1}
+        toastOptions={{
+          unstyled: true,
+          classNames: {
+            toast: "flex items-center gap-2.5 rounded-full bg-primary px-5 py-3 text-on-primary shadow-lift",
+            title: "font-medium",
+            error: "!rounded-lg !bg-knot-soft !text-knot-ink",
+          },
+        }}
       />
-    </div>
+    </Tooltip.Provider>
   );
 }

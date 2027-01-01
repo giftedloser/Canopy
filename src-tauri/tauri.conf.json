@@ -1,6 +1,6 @@
 {
   "productName": "Canopy",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "identifier": "com.fuzzy-forest.app",
   "build": {
     "frontendDist": "../dist",
@@ -14,10 +14,12 @@
         "title": "Canopy",
         "width": 1400,
         "height": 900,
+        "minWidth": 900,
+        "minHeight": 600,
         "resizable": true,
         "fullscreen": false,
         "decorations": false,
-        "backgroundColor": "#0A0D0C"
+        "backgroundColor": "#1B1613"
       }
     ],
     "security": {

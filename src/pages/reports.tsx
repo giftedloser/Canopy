@@ -1,548 +1,255 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { cn, exportToCSV, formatDateTime, parseAdJsonArray } from "@/lib/utils";
-import { useCredentialStore } from "@/stores/credential-store";
-import { useOuScopeStore } from "@/stores/ou-scope-store";
-import { useReport } from "@/hooks/use-ad-reports";
-import { runReport } from "@/lib/tauri-ad";
-import { formatErrorMessage } from "@/lib/feedback";
-import { toast } from "sonner";
-import {
-  FileBarChart,
-  LockKeyhole,
-  UserX,
-  Clock,
-  KeyRound,
-  UserCheck,
-  Mail,
-  Monitor,
-  Users,
-  ShieldAlert,
-  Shield,
-  Download,
-  Loader2,
-  ChevronRight,
-  ArrowLeft,
-  AlertTriangle,
-  Check,
-  RefreshCw,
-  type LucideIcon,
-} from "lucide-react";
-import { EmptyState, ErrorState, LoadingState, NotConnectedState } from "@/components/shared/states";
+import { useQueryClient } from "@tanstack/react-query";
+import { ListChecks } from "lucide-react";
+import { ComputerInspector } from "@/components/computers/computer-inspector";
+import { GroupInspector } from "@/components/groups/group-inspector";
+import { DataTable, Pager, type Column, type Sort } from "@/components/shared/data-table";
+import { ExportButton } from "@/components/shared/export-button";
+import { EmptyState, ErrorState } from "@/components/shared/states";
+import { UserInspector } from "@/components/users/user-detail-sheet";
+import { Button } from "@/components/ui/button";
+import { SearchField } from "@/components/ui/field";
+import { reportQuery, useReport } from "@/hooks/use-ad-reports";
+import { useScope } from "@/hooks/use-scope";
+import { columnsOf, type CsvRow } from "@/lib/csv";
+import { folderPath } from "@/lib/dn";
+import { REPORT_AREAS, REPORTS, type ReportArea, type ReportDef } from "@/lib/reports";
+import { cn, dateFromAd, fieldLabel, formatDate, plural } from "@/lib/utils";
 
-interface ReportDef {
-  id: string;
-  category: "security" | "identity" | "devices" | "groups";
-  title: string;
-  description: string;
-  icon: LucideIcon;
+type Kind = "user" | "computer" | "group";
+
+const LABELS: Record<string, string> = {
+  SamAccountName: "Account",
+  EmailAddress: "Email",
+  OperatingSystem: "Runs",
+  OperatingSystemVersion: "Version",
+  LastLogonDate: "Last sign-in",
+  IPv4Address: "IP address",
+  DistinguishedName: "Folder",
+  GroupCategory: "Type",
+  GroupScope: "Scope",
+  MemberCount: "Members",
+  WhenCreated: "Created",
+  WhenChanged: "Changed",
+  PasswordLastSet: "Password set",
+  PasswordExpiryDate: "Password expires",
+  ObjectClass: "Kind",
+  os: "System",
+  Count: "Computers",
+};
+
+function show(key: string, value: unknown) {
+  if (value == null || value === "") return null;
+  if (key === "DistinguishedName") return <span className="text-soft">{folderPath(String(value))}</span>;
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number") return value.toLocaleString();
+  if (Array.isArray(value)) return value.join(", ");
+  const text = String(value);
+  if (text.startsWith("/Date(")) return <span className="text-soft">{formatDate(text)}</span>;
+  return key === "SamAccountName" ? <span className="font-mono text-sm">{text}</span> : text;
 }
 
-interface ReportValidationResult {
-  id: string;
-  title: string;
-  resultCount: number;
-  error?: string;
+/** What opens when a row is clicked, or null for totals. */
+function target(row: CsvRow, area: ReportArea): { kind: Kind; id: string } | null {
+  const said = String(row.ObjectClass ?? row.ObjectType ?? row.Type ?? "").toLowerCase();
+  const sam = String(row.SamAccountName ?? "");
+  const kind: Kind | null =
+    said.includes("computer") || sam.endsWith("$") ? "computer"
+    : said.includes("group") || area === "groups" ? "group"
+    : area === "computers" ? "computer"
+    : "user";
+  if (!row.DistinguishedName && !sam) return null;
+  const id = kind === "computer" ? String(row.Name ?? sam).replace(/\$$/, "") : sam || String(row.Name ?? "");
+  return id ? { kind, id } : null;
 }
 
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  concurrency: number,
-  worker: (item: T) => Promise<R>
-) {
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
+const showCurrent = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
 
-  async function runWorker() {
-    while (true) {
-      const currentIndex = nextIndex;
-      nextIndex += 1;
-      if (currentIndex >= items.length) return;
-      results[currentIndex] = await worker(items[currentIndex]);
-    }
-  }
-
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, items.length) }, () => runWorker())
-  );
-
-  return results;
-}
-
-const reportSections = [
-  { id: "security", title: "Security & Privilege" },
-  { id: "identity", title: "Identity Hygiene" },
-  { id: "devices", title: "Devices" },
-  { id: "groups", title: "Groups" },
-] as const;
-
-/* Security reports carry the alert tone; the rest stay neutral. */
-function reportTone(report: ReportDef) {
-  return report.category === "security"
-    ? "text-destructive bg-destructive/10"
-    : "text-muted-foreground bg-secondary";
-}
-
-const reports: ReportDef[] = [
-  {
-    id: "locked_accounts",
-    category: "security",
-    title: "Locked Accounts",
-    description: "Users currently locked out of their accounts",
-    icon: LockKeyhole,
-  },
-  {
-    id: "disabled_accounts",
-    category: "identity",
-    title: "Disabled Accounts",
-    description: "User accounts that are currently disabled",
-    icon: UserX,
-  },
-  {
-    id: "inactive_users",
-    category: "identity",
-    title: "Inactive Users (90+ days)",
-    description: "Enabled accounts with no logon in 90 days",
-    icon: Clock,
-  },
-  {
-    id: "expiring_passwords",
-    category: "identity",
-    title: "Expiring Passwords",
-    description: "Passwords expiring within the next 7 days",
-    icon: KeyRound,
-  },
-  {
-    id: "never_logged_in",
-    category: "identity",
-    title: "Never Logged In",
-    description: "Enabled accounts that have never been used",
-    icon: UserCheck,
-  },
-  {
-    id: "no_email",
-    category: "identity",
-    title: "Users Without Email",
-    description: "Active users missing an email address",
-    icon: Mail,
-  },
-  {
-    id: "computer_os_breakdown",
-    category: "devices",
-    title: "OS Breakdown",
-    description: "Computer count grouped by operating system",
-    icon: Monitor,
-  },
-  {
-    id: "empty_groups",
-    category: "groups",
-    title: "Empty Groups",
-    description: "Groups with zero members",
-    icon: Users,
-  },
-  {
-    id: "large_groups",
-    category: "groups",
-    title: "Large Groups (50+)",
-    description: "Groups with 50 or more members",
-    icon: ShieldAlert,
-  },
-  {
-    id: "password_never_expires",
-    category: "identity",
-    title: "Password Never Expires",
-    description: "Active accounts with non-expiring passwords",
-    icon: Shield,
-  },
-  {
-    id: "privileged_accounts",
-    category: "security",
-    title: "Privileged Accounts",
-    description: "Users in built-in and directory privileged groups",
-    icon: ShieldAlert,
-  },
-  {
-    id: "stale_privileged_accounts",
-    category: "security",
-    title: "Stale Privileged Accounts",
-    description: "Privileged users with no logon in 90+ days",
-    icon: Clock,
-  },
-  {
-    id: "service_accounts",
-    category: "identity",
-    title: "Service Accounts",
-    description: "SPN-backed or service-patterned user accounts",
-    icon: KeyRound,
-  },
-  {
-    id: "delegation_enabled",
-    category: "security",
-    title: "Delegation Enabled",
-    description: "Users or computers with unconstrained or constrained delegation",
-    icon: Shield,
-  },
-  {
-    id: "spn_accounts",
-    category: "security",
-    title: "Accounts With SPNs",
-    description: "Kerberoastable user accounts with service principal names",
-    icon: KeyRound,
-  },
-  {
-    id: "sidhistory_present",
-    category: "security",
-    title: "SIDHistory Present",
-    description: "Users, computers, or groups carrying SIDHistory values",
-    icon: ShieldAlert,
-  },
-  {
-    id: "disabled_accounts_in_groups",
-    category: "identity",
-    title: "Disabled But In Groups",
-    description: "Disabled users still present in security groups",
-    icon: UserX,
-  },
-  {
-    id: "admincount_accounts",
-    category: "security",
-    title: "AdminCount = 1",
-    description: "Protected users, computers, or groups with adminCount set",
-    icon: Shield,
-  },
-  {
-    id: "old_password_active_users",
-    category: "identity",
-    title: "Old Passwords, Still Active",
-    description: "Enabled users active recently with passwords older than 180 days",
-    icon: Clock,
-  },
-  {
-    id: "computers_not_reporting",
-    category: "devices",
-    title: "Computers Not Reporting",
-    description: "Enabled machines with no AD logon in 30+ days",
-    icon: Monitor,
-  },
-  {
-    id: "outdated_operating_systems",
-    category: "devices",
-    title: "Outdated OS / Unsupported",
-    description: "Unsupported Windows versions and Windows 10 builds before 22H2",
-    icon: AlertTriangle,
-  },
-  {
-    id: "group_nesting_depth",
-    category: "groups",
-    title: "Group Nesting Depth",
-    description: "Nested groups ranked by depth and direct nested-group count",
-    icon: Users,
-  },
-];
+const WIDE = new Set(["DistinguishedName", "Description", "OperatingSystem", "EmailAddress"]);
 
 export default function ReportsPage() {
-  const isConnected   = useCredentialStore((s) => s.isConnected);
-  const scopeActive = useOuScopeStore((s) => s.scopeActive);
-  const enabledOus = useOuScopeStore((s) => s.enabledOus);
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [isValidatingCatalog, setIsValidatingCatalog] = useState(false);
-  const [validationResults, setValidationResults] = useState<ReportValidationResult[] | null>(null);
-  const ouScopes = useMemo(
-    () =>
-      scopeActive && enabledOus.size > 0
-        ? Array.from(enabledOus).sort((a, b) => a.localeCompare(b))
-        : undefined,
-    [enabledOus, scopeActive]
+  const [params, setParams] = useSearchParams();
+  const report = REPORTS.find((r) => r.id === params.get("report")) ?? REPORTS[0];
+  const open = useCallback((id: string) => setParams({ report: id }, { replace: true }), [setParams]);
+  return (
+    <div className="relative flex h-full">
+      <Catalogue current={report.id} onOpen={open} />
+      <ReportView key={report.id} report={report} />
+    </div>
   );
-  const reportsBySection = useMemo(
-    () =>
-      reportSections.map((section) => ({
-        ...section,
-        reports: reports.filter((report) => report.category === section.id),
-      })),
-    []
-  );
-  const activeReport = useMemo(() => {
-    const reportId = searchParams.get("report");
-    return reports.some((report) => report.id === reportId) ? reportId : null;
-  }, [searchParams]);
+}
 
-  const validateCatalog = async () => {
-    setIsValidatingCatalog(true);
-    setValidationResults(null);
-
-    const results = await mapWithConcurrency(reports, 3, async (report): Promise<ReportValidationResult> => {
-      try {
-        const raw = await runReport(report.id, ouScopes);
-        const parsed = parseAdJsonArray(raw);
-        return {
-          id: report.id,
-          title: report.title,
-          resultCount: parsed.length,
-        };
-      } catch (error) {
-        return {
-          id: report.id,
-          title: report.title,
-          resultCount: 0,
-          error: formatErrorMessage(error, "Unknown error"),
-        };
-      }
+function Catalogue({ current, onOpen }: { current: string; onOpen: (id: string) => void }) {
+  const client = useQueryClient();
+  const ouScopes = useScope();
+  const [running, setRunning] = useState(0);
+  const [, redraw] = useState(0);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    const stop = client.getQueryCache().subscribe((event) => {
+      if (event.query.queryKey[0] === "report") queueMicrotask(() => live.current && redraw((n) => n + 1));
     });
+    return () => {
+      live.current = false;
+      stop();
+    };
+  }, [client]);
 
-    setValidationResults(results);
-    setIsValidatingCatalog(false);
-
-    const failures = results.filter((result) => result.error).length;
-    if (failures > 0) {
-      toast.error(`Validation found ${failures} report issue${failures === 1 ? "" : "s"}`);
-    } else {
-      toast.success(`Validated ${results.length} reports successfully`);
+  // One at a time. Canopy reads AD through one session, so more would only queue.
+  const runAll = async () => {
+    for (let i = 0; i < REPORTS.length && live.current; i++) {
+      setRunning(i + 1);
+      await client.fetchQuery({ ...reportQuery(REPORTS[i].id, ouScopes), retry: false }).catch(() => {});
     }
+    if (live.current) setRunning(0);
   };
 
-  if (!isConnected) {
-    return (
-      <NotConnectedState message="Connect to Active Directory to run reports." />
-    );
-  }
-
-  if (activeReport) {
-    const def = reports.find((r) => r.id === activeReport)!;
-    return <ReportViewer report={def} onBack={() => setSearchParams({}, { replace: true })} />;
-  }
+  const result = (id: string) => {
+    const state = client.getQueryState<CsvRow[]>(reportQuery(id, ouScopes).queryKey);
+    if (state?.status === "error") return <span className="text-sm font-semibold text-knot-ink">Failed</span>;
+    return state?.data ? <span className={cn("text-sm", id !== current && "text-soft")}>{state.data.length.toLocaleString()}</span> : null;
+  };
 
   return (
-    <div className="p-6 max-w-[1280px] mx-auto">
-      {/* Page header */}
-      <div className="mb-6 flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight mb-1">Reports</h1>
-          <p className="text-sm text-muted-foreground">
-            Run and export Active Directory audit reports.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={validateCatalog}
-          disabled={isValidatingCatalog}
-          className="inline-flex h-8 items-center gap-2 px-3 rounded-md border border-input bg-card text-sm font-medium text-foreground hover:bg-secondary disabled:opacity-50 transition-colors shrink-0"
-        >
-          {isValidatingCatalog ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-          Validate catalog
-        </button>
+    <div className="flex w-[304px] shrink-0 flex-col border-r pl-8 max-[1080px]:w-[236px] max-[1080px]:pl-4">
+      <div className="pr-5 pt-8">
+        <h1 className="pb-5 pl-2 text-2xl">Reports</h1>
+        <Button icon={ListChecks} busy={running > 0} onClick={runAll} className="w-full">
+          {running ? `Running ${running} of ${REPORTS.length}` : "Run all"}
+        </Button>
       </div>
-
-      {validationResults && (
-        <div className="mb-6 rounded-lg border border-border bg-card overflow-hidden">
-          <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border">
-            <div>
-              <p className="text-sm font-semibold">Report validation</p>
-              <p className="text-2xs text-muted-foreground">
-                Ran all reports against the current directory connection{ouScopes ? " with the active OU scope applied" : ""}.
-              </p>
-            </div>
-            <div className="text-2xs font-mono text-muted-foreground bg-secondary px-2 py-1 rounded-md">
-              {validationResults.filter((result) => !result.error).length} ok / {validationResults.filter((result) => !!result.error).length} failed
-            </div>
-          </div>
-          <div className="divide-y divide-border/60">
-            {validationResults.map((result) => (
-              <div key={result.id} className="flex items-start justify-between gap-4 px-4 py-3">
-                <div className="min-w-0">
-                  <p className="text-xs font-medium">{result.title}</p>
-                  <p className="text-2xs text-muted-foreground mt-0.5">
-                    {result.error ? result.error : `${result.resultCount} rows returned`}
-                  </p>
-                </div>
-                <span
-                  className={cn(
-                    "inline-flex items-center rounded-md px-2 py-1 text-2xs font-mono font-medium uppercase tracking-[0.08em] shrink-0",
-                    result.error
-                      ? "bg-destructive/10 text-destructive"
-                      : "bg-success/10 text-success"
-                  )}
-                >
-                  {result.error ? "Issue" : "OK"}
-                </span>
-              </div>
+      <nav aria-label="Reports" className="mt-3 min-h-0 flex-1 overflow-y-auto pb-6 pr-3">
+        {REPORT_AREAS.map((area) => (
+          <section key={area.id} className="pt-3">
+            <h2 className="px-2 pb-1 text-base font-normal tracking-normal text-soft">{area.title}</h2>
+            {REPORTS.filter((r) => r.area === area.id).map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                aria-current={r.id === current ? "page" : undefined}
+                ref={r.id === current ? showCurrent : undefined}
+                onClick={() => onOpen(r.id)}
+                className={cn(
+                  "flex min-h-9 w-full items-center gap-3 rounded-md px-2 py-1 text-left focus-visible:-outline-offset-2",
+                  r.id === current ? "bg-primary font-semibold text-on-primary [&_*]:text-on-primary" : "hover:bg-sunken"
+                )}
+              >
+                <span className="min-w-0 flex-1">{r.title}</span>
+                {result(r.id)}
+              </button>
             ))}
-          </div>
-        </div>
-      )}
-
-      <div className="space-y-6">
-        {reportsBySection.map((section) => (
-          <section key={section.id}>
-            <div className="flex items-center gap-3 mb-3">
-              <h2 className="label">{section.title}</h2>
-              <div className="h-px flex-1 bg-border" />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {section.reports.map((report) => (
-                <button
-                  key={report.id}
-                  onClick={() => setSearchParams({ report: report.id })}
-                  className="interactive-card group text-left rounded-lg border border-border bg-card p-4"
-                >
-                  <div className="flex items-start justify-between mb-3">
-                    <div className={cn("flex items-center justify-center w-8 h-8 rounded-md", reportTone(report))}>
-                      <report.icon aria-hidden className="w-4 h-4" />
-                    </div>
-                    <ChevronRight aria-hidden className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors mt-2" />
-                  </div>
-                  <p className="text-sm font-semibold mb-1">{report.title}</p>
-                  <p className="text-xs text-muted-foreground">{report.description}</p>
-                </button>
-              ))}
-            </div>
           </section>
         ))}
-      </div>
+      </nav>
     </div>
   );
 }
 
-/* ─── Report viewer ──────────────────────────────────────────── */
-function ReportViewer({ report, onBack }: { report: ReportDef; onBack: () => void }) {
-  const { data = [], isLoading, isFetching, error, refetch, dataUpdatedAt } = useReport(report.id);
-  const columns = data.length > 0 ? Object.keys(data[0]) : [];
-  const lastUpdatedLabel = dataUpdatedAt
-    ? new Date(dataUpdatedAt).toLocaleString([], {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      })
-    : null;
+function ReportView({ report }: { report: ReportDef }) {
+  const { data, error, isPending, refetch, dataUpdatedAt } = useReport(report.id);
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<Sort>();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(100);
+  const [opened, setOpened] = useState<{ kind: Kind; id: string } | null>(null);
+  const close = useCallback(() => setOpened(null), []);
+
+  const columns = useMemo<Column<CsvRow>[]>(() => {
+    const keys = columnsOf(data ?? []);
+    return keys
+      // The display name only matters when it differs from the name.
+      .filter((key) => key !== "DisplayName" || data!.some((r) => r.DisplayName && r.DisplayName !== r.Name))
+      .map((key, i) => ({
+        key,
+        label: LABELS[key] ?? fieldLabel(key),
+        width: WIDE.has(key) ? 24 : 15,
+        min: 96,
+        sortable: true,
+        hideBelow: i < 2 ? undefined : 250 + i * 110,
+        align: typeof data!.find((r) => r[key] != null)?.[key] === "number" ? "right" : undefined,
+        render: (row) => (i === 0 ? <span className="font-semibold">{show(key, row[key])}</span> : show(key, row[key])),
+      }));
+  }, [data]);
+
+  const rows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const list = (data ?? []).filter((row) => !term || Object.values(row).some((v) => String(v ?? "").toLowerCase().includes(term)));
+    if (!sort) return list;
+    const value = (row: CsvRow) => {
+      const raw = row[sort.by];
+      return typeof raw === "string" && raw.startsWith("/Date(") ? (dateFromAd(raw)?.getTime() ?? 0) : raw;
+    };
+    const turn = sort.dir === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => {
+      const [x, y] = [value(a), value(b)];
+      return turn * (typeof x === "number" && typeof y === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""), undefined, { numeric: true }));
+    });
+  }, [data, search, sort]);
+
+  const clickable = !!data?.some((row) => target(row, report.area));
+  const key = (row: CsvRow) => String(row.DistinguishedName ?? row.SamAccountName ?? row.os ?? row.Name ?? "");
+  const shown = rows.slice((page - 1) * pageSize, page * pageSize);
+  const selected = opened && shown.find((row) => target(row, report.area)?.id === opened.id);
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Header */}
-      <div className="flex items-center justify-between px-5 py-3.5 border-b border-border shrink-0">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to reports"
-            title="Back to reports"
-            className="flex items-center justify-center w-8 h-8 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div className={cn("flex items-center justify-center w-8 h-8 rounded-md", reportTone(report))}>
-            <report.icon aria-hidden className="w-4 h-4" />
+    <>
+      <div className="flex min-w-0 flex-1 flex-col pl-8 pr-7 max-[1080px]:pl-5 max-[1080px]:pr-4">
+        <div className="flex items-start gap-4 pb-5 pt-8">
+          <div className="min-w-0">
+            <h2 className="text-xl">{report.title}</h2>
+            <p className="mt-0.5 text-soft">{report.about}</p>
           </div>
-          <div>
-            <h1 className="text-base font-semibold">{report.title}</h1>
-            <p className="text-2xs text-muted-foreground">{report.description}</p>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <ExportButton name={`canopy-${report.id.replace(/_/g, "-")}`} disabled={!rows.length} load={async () => rows} />
           </div>
-          {!isLoading && (
-            <div className="ml-1 flex flex-wrap items-center gap-1.5">
-              <span className="text-2xs font-mono text-muted-foreground bg-secondary px-1.5 py-0.5 rounded-md">
-                {data.length} results
-              </span>
-              {lastUpdatedLabel && (
-                <span className="text-2xs text-muted-foreground bg-secondary/60 px-1.5 py-0.5 rounded-md">
-                  Updated {lastUpdatedLabel}
-                </span>
-              )}
-              {isFetching && (
-                <span className="inline-flex items-center gap-1 rounded-md border border-border bg-secondary px-2 py-0.5 text-2xs font-medium text-muted-foreground">
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                  Refreshing
-                </span>
-              )}
-            </div>
-          )}
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => refetch()}
-            disabled={isLoading || isFetching}
-            className="flex items-center gap-1.5 h-8 px-3 rounded-md border border-input bg-card text-sm font-medium text-foreground hover:bg-secondary disabled:opacity-50 transition-colors"
-          >
-            <RefreshCw className={cn("w-3.5 h-3.5", isFetching && "animate-spin")} />
-            Refresh
-          </button>
-          <button
-            onClick={() => exportToCSV(data, `report-${report.id}`)}
-            disabled={data.length === 0}
-            className="flex items-center gap-1.5 h-8 px-3 rounded-md border border-input bg-card text-sm font-medium text-foreground hover:bg-secondary disabled:opacity-50 transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
-          </button>
-        </div>
-      </div>
-
-      {/* Content */}
-      <div className="flex-1 overflow-auto">
-        {isLoading ? (
-          <LoadingState label="Running report" />
-        ) : error ? (
-          <ErrorState
-            title="Report failed"
-            message={formatErrorMessage(error, "Unknown error")}
-            action={
-              <button
-                type="button"
-                onClick={() => refetch()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground hover:bg-secondary transition-colors"
-              >
-                <RefreshCw className={cn("w-3.5 h-3.5", isFetching && "animate-spin")} />
-                Retry
-              </button>
-            }
-          />
-        ) : data.length === 0 ? (
-          <EmptyState icon={FileBarChart} title="No results found" description="This report returned no matching records." />
+        {data && data.length > 0 && (
+          <div className="flex items-center gap-4 pb-3">
+            <SearchField
+              value={search}
+              onChange={(v) => {
+                setSearch(v);
+                setPage(1);
+              }}
+              label="Search this report"
+              placeholder="Search this report"
+              className="max-w-sm flex-1"
+            />
+            <p className="ml-auto text-soft">
+              {search.trim() ? `${rows.length.toLocaleString()} of ${plural(data.length, "row")}` : plural(data.length, "row")}, read at{" "}
+              {new Date(dataUpdatedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+            </p>
+          </div>
+        )}
+        {error && !data ? (
+          <ErrorState title="This report did not run" error={error} onRetry={refetch} />
         ) : (
-          <table className="w-full">
-            <thead className="sticky top-0 z-10">
-              <tr className="bg-background border-b border-border">
-                {columns.map((col) => (
-                  <th
-                    key={col}
-                    className="text-left text-2xs font-mono font-medium uppercase tracking-[0.08em] text-muted-foreground px-4 py-2.5 whitespace-nowrap"
-                  >
-                    {col.replace(/([A-Z])/g, " $1").trim()}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((row: any, i: number) => (
-                <tr
-                  key={i}
-                  className={cn(
-                    "table-row-hover border-b border-border/40 hover:bg-secondary/60 transition-colors"
-                  )}
-                >
-                  {columns.map((col) => (
-                    <td
-                      key={col}
-                      className={cn(
-                        "px-4 py-2.5 text-xs text-muted-foreground align-top",
-                        String(row[col] ?? "").length > 48
-                          ? "whitespace-normal break-words"
-                          : "whitespace-nowrap"
-                      )}
-                      title={typeof row[col] === "string" ? row[col] : undefined}
-                    >
-                      {typeof row[col] === "boolean"
-                        ? row[col] ? "Yes" : "No"
-                        : typeof row[col] === "string" && /^\/Date\(-?\d+\)\/$/.test(row[col])
-                        ? formatDateTime(row[col])
-                        : String(row[col] ?? "—")}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataTable
+            id={`report-${report.id}`}
+            label={report.title}
+            columns={isPending ? PLACEHOLDER : columns}
+            rows={isPending ? undefined : shown}
+            rowKey={key}
+            rowName={(row) => String(row.Name ?? "")}
+            sort={sort}
+            onSort={(next) => {
+              setSort(next);
+              setPage(1);
+            }}
+            selected={selected ? key(selected) : null}
+            onOpen={clickable ? (row) => setOpened(target(row, report.area)) : undefined}
+            empty={search ? <EmptyState title={`Nothing matches "${search}"`} /> : <EmptyState title="Nothing to report">{report.about} There are none.</EmptyState>}
+            footer={<Pager page={page} pageSize={pageSize} total={rows.length} pageCount={Math.ceil(rows.length / pageSize)} onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }} />}
+          />
         )}
       </div>
-    </div>
+      {opened?.kind === "user" && <UserInspector key={opened.id} sam={opened.id} onClose={close} />}
+      {opened?.kind === "computer" && <ComputerInspector key={opened.id} name={opened.id} onClose={close} />}
+      {opened?.kind === "group" && <GroupInspector key={opened.id} sam={opened.id} onClose={close} />}
+    </>
   );
 }
+
+const PLACEHOLDER: Column<CsvRow>[] = [26, 18, 22, 14].map((width, i) => ({ key: String(i), label: "", width, render: () => null }));

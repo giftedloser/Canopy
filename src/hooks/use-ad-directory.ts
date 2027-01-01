@@ -1,41 +1,30 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import * as ad from "@/lib/tauri-ad";
+import { buildOuTree, type FlatOu } from "@/lib/ou-tree";
 import { QUERY_STALE_TIMES } from "@/lib/query-client";
-import { useCredentialStore } from "@/stores/credential-store";
+import * as ad from "@/lib/tauri-ad";
+import type { FolderItem } from "@/lib/types";
 import { parseAdJsonArray } from "@/lib/utils";
+import { useCredentialStore } from "@/stores/credential-store";
 
 export function useOuTree() {
-  const isConnected = useCredentialStore((s) => s.isConnected);
-  return useQuery({
+  const connected = useCredentialStore((s) => s.isConnected);
+  const query = useQuery({
     queryKey: ["ou-tree"],
-    queryFn: async () => {
-      const raw = await ad.getOuTree();
-      try {
-        return parseAdJsonArray(raw);
-      } catch {
-        return [];
-      }
-    },
-    enabled: isConnected,
+    queryFn: async () => parseAdJsonArray(await ad.getOuTree()) as FlatOu[],
+    enabled: connected,
     staleTime: QUERY_STALE_TIMES.directoryTree,
-    placeholderData: (previousData) => previousData,
   });
+  const tree = useMemo(() => buildOuTree(query.data ?? []), [query.data]);
+  return { ...query, tree };
 }
 
-export function useOuContents(ouDn: string | null) {
-  const isConnected = useCredentialStore((s) => s.isConnected);
+export function useOuContents(dn: string | null) {
+  const connected = useCredentialStore((s) => s.isConnected);
   return useQuery({
-    queryKey: ["ou-contents", ouDn],
-    queryFn: async () => {
-      if (!ouDn) return [];
-      const raw = await ad.getOuContents(ouDn);
-      try {
-        return parseAdJsonArray(raw);
-      } catch {
-        return [];
-      }
-    },
-    enabled: isConnected && !!ouDn,
+    queryKey: ["ou-contents", dn],
+    queryFn: async () => parseAdJsonArray(await ad.getOuContents(dn!)) as FolderItem[],
+    enabled: connected && !!dn,
     staleTime: QUERY_STALE_TIMES.directoryContents,
   });
 }

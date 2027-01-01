@@ -1,0 +1,25 @@
+{
+  "productName": "Canopy Demo",
+  "identifier": "com.loserlabs.canopy.demo",
+  "build": {
+    "beforeBuildCommand": {
+      "script": "node scripts/build-demo.mjs",
+      "cwd": ".."
+    }
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Canopy Demo",
+        "width": 1400,
+        "height": 900,
+        "minWidth": 900,
+        "minHeight": 600,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": false,
+        "backgroundColor": "#1B1613"
+      }
+    ]
+  }
+}

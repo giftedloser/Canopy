@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-const isTauri = !!(window as any).__TAURI_INTERNALS__;
+const isTauri = !!(window as any).__TAURI_INTERNALS__ && import.meta.env.VITE_CANOPY_DEMO !== "1";
 
 export async function isLaunchAtStartupEnabled(): Promise<boolean> {
   if (!isTauri) {

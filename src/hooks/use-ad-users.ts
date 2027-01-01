@@ -1,201 +1,119 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import * as ad from "@/lib/tauri-ad";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useScope } from "@/hooks/use-scope";
 import { QUERY_STALE_TIMES } from "@/lib/query-client";
+import { patchUser, refreshAfter } from "@/lib/refresh";
+import * as ad from "@/lib/tauri-ad";
+import type { AdGroup, AdUser } from "@/lib/types";
+import { normalizePagedResult, parseAdJson, parseAdJsonArray, type PagedResult } from "@/lib/utils";
 import { useCredentialStore } from "@/stores/credential-store";
-import { useOuScopeStore } from "@/stores/ou-scope-store";
-import { normalizePagedResult, parseAdJson, type CsvRow, type PagedResult } from "@/lib/utils";
 
-const DEFAULT_PAGE_SIZE = 100;
+export type UserStatusFilter = "all" | "enabled" | "disabled" | "locked";
 
-interface UseUsersParams {
+export interface PageRequest {
   search?: string;
-  status?: "all" | "enabled" | "disabled" | "locked";
   page: number;
-  pageSize?: number;
+  pageSize: number;
   sortBy: string;
   sortDir: "asc" | "desc";
 }
 
-function getUserDetailPlaceholder(qc: ReturnType<typeof useQueryClient>, sam: string | null) {
-  if (!sam) return null;
-  const normalizedSam = sam.trim().toLowerCase();
-  if (!normalizedSam) return null;
+const same = (a: unknown, b: string) => String(a ?? "").trim().toLowerCase() === b.trim().toLowerCase();
 
-  const pages = qc.getQueriesData<PagedResult<CsvRow>>({
-    queryKey: ["users-snapshot"],
+export function useUsers({ status, ...request }: PageRequest & { status: UserStatusFilter }) {
+  const connected = useCredentialStore((s) => s.isConnected);
+  const ouScopes = useScope();
+  const params = { ...request, search: request.search?.trim() || undefined, filter: status === "all" ? undefined : status, ouScopes };
+  return useQuery({
+    queryKey: ["users-snapshot", params],
+    queryFn: async () => normalizePagedResult<AdUser>(parseAdJson(await ad.getUsersPage(params)), request.pageSize),
+    enabled: connected,
+    placeholderData: keepPreviousData,
   });
-
-  for (const [, page] of pages) {
-    const items = page?.items ?? [];
-    const match = items.find((item) => {
-      const candidate = item?.SamAccountName;
-      return typeof candidate === "string" && candidate.trim().toLowerCase() === normalizedSam;
-    });
-    if (match) {
-      return { user: match, groups: [] };
-    }
-  }
-
-  return null;
 }
 
-export function useUsers({
-  search,
-  status = "all",
-  page,
-  pageSize = DEFAULT_PAGE_SIZE,
-  sortBy,
-  sortDir,
-}: UseUsersParams) {
-  const isConnected = useCredentialStore((s) => s.isConnected);
-  const normalizedSearch = search?.trim() || undefined;
-  const scopeActive = useOuScopeStore((s) => s.scopeActive);
-  const enabledOus = useOuScopeStore((s) => s.enabledOus);
-  const ouScopes = scopeActive && enabledOus.size > 0
-    ? Array.from(enabledOus).sort((a, b) => a.localeCompare(b))
-    : undefined;
-
-  return useQuery<PagedResult<CsvRow>>({
-    queryKey: ["users-snapshot", normalizedSearch ?? null, status, page, pageSize, sortBy, sortDir, ouScopes ?? null],
-    queryFn: async () => {
-      const filter =
-        status === "enabled"
-          ? "enabled"
-          : status === "disabled"
-          ? "disabled"
-          : status === "locked"
-          ? "locked"
-          : undefined;
-      const raw = await ad.getUsersPage({
-        search: normalizedSearch,
-        filter,
-        ouScopes,
-        page,
-        pageSize,
-        sortBy,
-        sortDir,
-      });
-      return normalizePagedResult<CsvRow>(parseAdJson(raw), pageSize);
-    },
-    enabled: isConnected,
-    staleTime: QUERY_STALE_TIMES.default,
-    placeholderData: (previousData) => previousData,
+/** Finds people anywhere in the domain, whatever folders Settings shows. */
+export function useUserLookup(search: string) {
+  const connected = useCredentialStore((s) => s.isConnected);
+  const term = search.trim();
+  return useQuery({
+    queryKey: ["users-snapshot", "lookup", term.toLowerCase()],
+    queryFn: async () =>
+      normalizePagedResult<AdUser>(parseAdJson(await ad.getUsersPage({ search: term, page: 1, pageSize: 25, lookupMode: true }))),
+    enabled: connected && term.length >= 2,
+    placeholderData: keepPreviousData,
   });
 }
 
 export function useUserDetail(sam: string | null) {
-  const isConnected = useCredentialStore((s) => s.isConnected);
-  const qc = useQueryClient();
+  const connected = useCredentialStore((s) => s.isConnected);
+  const client = useQueryClient();
   return useQuery({
-    queryKey: ["user-detail", sam],
-    queryFn: async () => {
-      if (!sam) return null;
-      const raw = await ad.getUserDetail(sam);
-      return parseAdJson(raw);
-    },
-    enabled: isConnected && !!sam,
+    queryKey: ["user-detail", sam?.toLowerCase()],
+    queryFn: async () => parseAdJson(await ad.getUserDetail(sam!)) as { user: AdUser },
+    enabled: connected && !!sam,
     staleTime: QUERY_STALE_TIMES.detail,
-    placeholderData: () => getUserDetailPlaceholder(qc, sam),
+    // Show what the list already knows while the rest loads.
+    placeholderData: () => {
+      if (!sam) return undefined;
+      for (const [, page] of client.getQueriesData<PagedResult<AdUser>>({ queryKey: ["users-snapshot"] })) {
+        const user = page?.items.find((item) => same(item.SamAccountName, sam));
+        if (user) return { user };
+      }
+      return undefined;
+    },
   });
 }
 
 export function useUserGroups(sam: string | null, enabled = true) {
-  const isConnected = useCredentialStore((s) => s.isConnected);
+  const connected = useCredentialStore((s) => s.isConnected);
   return useQuery({
-    queryKey: ["user-groups", sam],
-    queryFn: async () => {
-      if (!sam) return [];
-      const raw = await ad.getUserGroups(sam);
-      const parsed = parseAdJson(raw);
-      if (Array.isArray(parsed)) return parsed;
-      return parsed ? [parsed] : [];
-    },
-    enabled: isConnected && !!sam && enabled,
+    queryKey: ["user-groups", sam?.toLowerCase()],
+    queryFn: async () => parseAdJsonArray(await ad.getUserGroups(sam!)) as AdGroup[],
+    enabled: connected && !!sam && enabled,
     staleTime: QUERY_STALE_TIMES.detail,
   });
 }
 
 export function useResetPassword() {
-  const qc = useQueryClient();
+  const client = useQueryClient();
   return useMutation({
-    mutationFn: (params: {
-      samAccountName: string;
-      newPassword: string;
-      changePasswordAtLogon?: boolean;
-    }) =>
-      ad.resetUserPassword(
-        params.samAccountName,
-        params.newPassword,
-        params.changePasswordAtLogon ?? false
-      ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["users-snapshot"] });
-      qc.invalidateQueries({ queryKey: ["user-detail"] });
-      qc.invalidateQueries({ queryKey: ["user-groups"] });
-    },
+    mutationFn: (p: { sam: string; password: string; changeAtNextSignIn: boolean }) =>
+      ad.resetUserPassword(p.sam, p.password, p.changeAtNextSignIn),
+    onSuccess: () => refreshAfter(client, "user"),
   });
 }
 
 export function useUnlockUser() {
-  const qc = useQueryClient();
+  const client = useQueryClient();
   return useMutation({
     mutationFn: (sam: string) => ad.unlockUser(sam),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["users-snapshot"] });
-      qc.invalidateQueries({ queryKey: ["user-detail"] });
-      qc.invalidateQueries({ queryKey: ["user-groups"] });
+    onSuccess: (_, sam) => {
+      patchUser(client, sam, { LockedOut: false, AccountLockoutTime: null });
+      refreshAfter(client, "user");
     },
   });
 }
 
 export function useToggleUser() {
-  const qc = useQueryClient();
+  const client = useQueryClient();
   return useMutation({
-    mutationFn: (params: { sam: string; enable: boolean }) =>
-      ad.toggleUser(params.sam, params.enable),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["users-snapshot"] });
-      qc.invalidateQueries({ queryKey: ["user-detail"] });
-      qc.invalidateQueries({ queryKey: ["user-groups"] });
+    mutationFn: (p: { sam: string; enable: boolean }) => ad.toggleUser(p.sam, p.enable),
+    onSuccess: (_, p) => {
+      patchUser(client, p.sam, { Enabled: p.enable });
+      refreshAfter(client, "user");
     },
   });
 }
 
 export function useCreateUser() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ad.createUser,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["users-snapshot"] }),
-  });
-}
-
-export function useAddUserToGroup() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (params: { sam: string; groupName: string }) =>
-      ad.addGroupMember(params.groupName, params.sam),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["users-snapshot"] });
-      qc.invalidateQueries({ queryKey: ["user-detail"] });
-      qc.invalidateQueries({ queryKey: ["user-groups"] });
-      qc.invalidateQueries({ queryKey: ["groups"] });
-      qc.invalidateQueries({ queryKey: ["group-members"] });
-      qc.invalidateQueries({ queryKey: ["group-member-counts"] });
-    },
-  });
+  const client = useQueryClient();
+  return useMutation({ mutationFn: ad.createUser, onSuccess: () => refreshAfter(client, "user") });
 }
 
 export function useMoveUser() {
-  const qc = useQueryClient();
+  const client = useQueryClient();
   return useMutation({
-    mutationFn: (params: { sam: string; targetOu: string }) =>
-      ad.moveUser(params.sam, params.targetOu),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["users-snapshot"] });
-      qc.invalidateQueries({ queryKey: ["user-detail"] });
-      qc.invalidateQueries({ queryKey: ["user-groups"] });
-      qc.invalidateQueries({ queryKey: ["dashboard-stats"] });
-      qc.invalidateQueries({ queryKey: ["ou-contents"] });
-    },
+    mutationFn: (p: { sam: string; targetOu: string }) => ad.moveUser(p.sam, p.targetOu),
+    onSuccess: () => refreshAfter(client, "user"),
   });
 }

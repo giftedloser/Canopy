@@ -43,16 +43,16 @@ async function tauriInvoke<T>(
   cmd: string,
   args?: Record<string, unknown>
 ): Promise<T> {
-  if (!isTauri) {
-    // In a plain browser during development, answer from a fictional demo
-    // directory instead. Production builds drop this branch and its import.
-    if (import.meta.env.DEV) {
-      try {
-        return await (await import("./demo")).demo<T>(cmd, args);
-      } catch (err) {
-        throw toError(err, cmd);
-      }
+  // A plain browser during development, and the demo build, answer from a made-up
+  // directory and never reach a real one. Release builds drop this and its import.
+  if (import.meta.env.VITE_CANOPY_DEMO === "1" || (import.meta.env.DEV && !isTauri)) {
+    try {
+      return await (await import("./demo")).demo<T>(cmd, args);
+    } catch (err) {
+      throw toError(err, cmd);
     }
+  }
+  if (!isTauri) {
     throw new Error(
       "Not running inside Tauri. Launch with `npm run tauri dev` to connect to Active Directory."
     );
