@@ -431,9 +431,9 @@ export async function createGroup(params: {
 }
 
 // The copy of the directory Canopy holds in memory
-export async function directoryPulse(): Promise<{ readAt: number; changed: boolean }> {
+export async function directoryPulse(): Promise<{ readAt: number; version: number }> {
   const pulse = JSON.parse(await invokeRead<string>("directory_pulse"));
-  return { readAt: pulse.read_at, changed: pulse.changed };
+  return { readAt: pulse.read_at, version: pulse.version };
 }
 
 /** Reads the whole directory again. False when Canopy has to read through PowerShell. */

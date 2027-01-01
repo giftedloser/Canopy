@@ -5,7 +5,7 @@
 //! still go to AD.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -54,6 +54,9 @@ struct State {
     /// Goes up with every change Canopy makes, so a full read that started
     /// before a change never replaces what was read after it.
     edits: u64,
+    /// Goes up whenever a list could come out differently, so the screens
+    /// know when to ask again.
+    version: u64,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -61,6 +64,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     read: None,
     failed: None,
     edits: 0,
+    version: 0,
 });
 /// Held for the length of a full read, so only one runs at a time.
 static READING: Mutex<()> = Mutex::new(());
@@ -118,7 +122,7 @@ pub fn reread(server: &str) -> Result<Arc<Snapshot>, String> {
 pub fn refresh(server: &str) -> bool {
     let fresh = reread(server).is_ok();
     if !fresh {
-        lock(&STATE).snapshot = None;
+        forget(&mut lock(&STATE));
     }
     fresh
 }
@@ -131,6 +135,13 @@ fn read_and_keep(server: &str) -> Result<Arc<Snapshot>, String> {
         let mut state = lock(&STATE);
         match result {
             Ok(snapshot) if state.edits == edits => {
+                let same = state
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|old| old.same_records(&snapshot));
+                if !same {
+                    state.version += 1;
+                }
                 let snapshot = Arc::new(snapshot);
                 state.snapshot = Some(snapshot.clone());
                 state.read = Some(started);
@@ -150,31 +161,22 @@ fn read_and_keep(server: &str) -> Result<Arc<Snapshot>, String> {
 
 pub struct Pulse {
     pub read_at: i64,
-    pub changed: bool,
+    pub version: u64,
 }
 
 /// Keeps the copy fresh. Checks lockouts every time, and reads everything
 /// again once the copy is a few minutes old.
 pub fn pulse(server: &str) -> Result<Pulse, String> {
-    let Some((before, read)) = held(server) else {
-        let snapshot = current(server)?;
-        return Ok(Pulse {
-            read_at: snapshot.read_at,
-            changed: true,
-        });
+    let read_at = match held(server) {
+        None => current(server)?.read_at,
+        Some((_, read)) if read.elapsed() >= REREAD_AFTER => reread(server)?.read_at,
+        Some((copy, _)) => {
+            check_lockouts(server)?;
+            copy.read_at
+        }
     };
-    if read.elapsed() >= REREAD_AFTER {
-        let after = reread(server)?;
-        return Ok(Pulse {
-            read_at: after.read_at,
-            changed: !before.same_records(&after),
-        });
-    }
-    let changed = check_lockouts(server)?;
-    Ok(Pulse {
-        read_at: before.read_at,
-        changed,
-    })
+    let version = lock(&STATE).version;
+    Ok(Pulse { read_at, version })
 }
 
 const LOCKOUT_ATTRIBUTES: &[&str] = &[
@@ -183,12 +185,14 @@ const LOCKOUT_ATTRIBUTES: &[&str] = &[
     "msDS-User-Account-Control-Computed",
 ];
 
-fn check_lockouts(server: &str) -> Result<bool, String> {
-    let (edits, base) = {
+fn check_lockouts(server: &str) -> Result<(), String> {
+    let (edits, read, base) = {
         let state = lock(&STATE);
         match &state.snapshot {
-            Some(s) if s.server.eq_ignore_ascii_case(server) => (state.edits, s.base.clone()),
-            _ => return Ok(false),
+            Some(s) if s.server.eq_ignore_ascii_case(server) => {
+                (state.edits, state.read, s.base.clone())
+            }
+            _ => return Ok(()),
         }
     };
     // A lockout that ran out keeps its time, so AD's own answer decides.
@@ -212,13 +216,16 @@ fn check_lockouts(server: &str) -> Result<bool, String> {
     )?;
 
     let mut state = lock(&STATE);
-    if state.edits != edits {
-        return Ok(false);
+    // Something newer arrived while this was asking.
+    if state.edits != edits || state.read != read {
+        return Ok(());
     }
-    match &mut state.snapshot {
-        Some(s) if s.server.eq_ignore_ascii_case(server) => Ok(apply_lockouts(s, &locked)),
-        _ => Ok(false),
+    if let Some(s) = &mut state.snapshot {
+        if apply_lockouts(s, &locked) {
+            state.version += 1;
+        }
     }
+    Ok(())
 }
 
 fn apply_lockouts(snapshot: &mut Arc<Snapshot>, locked: &HashMap<String, Option<i64>>) -> bool {
@@ -241,25 +248,61 @@ fn apply_lockouts(snapshot: &mut Arc<Snapshot>, locked: &HashMap<String, Option<
     true
 }
 
-/// Reads one record again right after Canopy changed it, so the lists show
-/// the change at once. If that fails, the next list reads everything.
-pub fn changed(server: &str, kind: Kind, account: &str) {
-    let base = {
+/// How long a finished change waits for its record to be read again.
+const REREAD_ONE: Duration = Duration::from_secs(4);
+
+/// Passes on the result of a change, after reading the changed record again so
+/// the lists show it at once. A change that failed is read again too, because
+/// AD may have made part of it.
+pub async fn after_change(
+    done: Result<String, String>,
+    server: String,
+    kind: Kind,
+    account: String,
+) -> Result<String, String> {
+    let _ = super::off_thread(move || {
+        let (tell, told) = mpsc::channel();
+        thread::spawn(move || {
+            changed(&server, kind, &account);
+            let _ = tell.send(());
+        });
+        if told.recv_timeout(REREAD_ONE).is_err() {
+            // Too slow. The next list reads everything instead.
+            forget(&mut lock(&STATE));
+        }
+        Ok(())
+    })
+    .await;
+    done
+}
+
+fn forget(state: &mut State) {
+    state.snapshot = None;
+    state.edits += 1;
+    state.version += 1;
+}
+
+/// Reads one record again. If that fails, the next list reads everything.
+fn changed(server: &str, kind: Kind, account: &str) {
+    let (edits, base) = {
         let mut state = lock(&STATE);
         state.edits += 1;
         match &state.snapshot {
-            Some(s) if s.server.eq_ignore_ascii_case(server) => s.base.clone(),
+            Some(s) if s.server.eq_ignore_ascii_case(server) => (state.edits, s.base.clone()),
             _ => return,
         }
     };
     let fresh = Ldap::open(server).and_then(|ldap| read_one(&ldap, &base, kind, account));
     let mut state = lock(&STATE);
-    state.edits += 1;
+    // Another change came in between, and this record may be the older one.
+    let overtaken = state.edits != edits;
     match (fresh, &mut state.snapshot) {
-        (Ok(record), Some(s)) if s.server.eq_ignore_ascii_case(server) => {
+        (Ok(record), Some(s)) if !overtaken => {
             put(Arc::make_mut(s), record);
+            state.edits += 1;
+            state.version += 1;
         }
-        _ => state.snapshot = None,
+        _ => forget(&mut state),
     }
 }
 
@@ -290,7 +333,7 @@ fn read_one(ldap: &Ldap, base: &str, kind: Kind, account: &str) -> Result<Record
             found.map(|c| Record::Computer(Box::new(c)))
         }
         Kind::Group => {
-            let filter = format!("(&{GROUP_FILTER}(|(sAMAccountName={value})(name={value})))");
+            let filter = format!("(&{GROUP_FILTER}(sAMAccountName={value}))");
             read_groups(ldap, base, &filter)?
                 .pop()
                 .map(|g| Record::Group(Box::new(g)))
@@ -450,6 +493,20 @@ mod tests {
 
         assert!(apply_lockouts(&mut snapshot, &HashMap::new()));
         assert!(!snapshot.people[1].locked);
+    }
+
+    #[test]
+    fn a_change_keeps_its_own_result() {
+        let run = |done| {
+            tauri::async_runtime::block_on(after_change(
+                done,
+                "dc.lakeside.example".to_string(),
+                Kind::Person,
+                "aalder".to_string(),
+            ))
+        };
+        assert_eq!(run(Ok("done".to_string())), Ok("done".to_string()));
+        assert_eq!(run(Err("no".to_string())), Err("no".to_string()));
     }
 
     #[test]

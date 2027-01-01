@@ -4,7 +4,7 @@ use crate::directory::{
     answer_or,
     answers::{self, Ask},
     dns, groups_of, off_thread,
-    snapshot::{changed, Kind},
+    snapshot::{after_change, Kind},
 };
 use crate::powershell::{
     executor::{self, AdCredentials},
@@ -289,13 +289,14 @@ pub async fn toggle_computer(
     };
     let mut params = computer_params(&server, &computer_name)?;
     params["enable"] = json!(enable);
-    let done = executor::execute_ad_script(&creds, TOGGLE_COMPUTER_SCRIPT, &params)?;
-    changed(
-        &text(&params, "server"),
+    let done = executor::execute_ad_script(&creds, TOGGLE_COMPUTER_SCRIPT, &params);
+    after_change(
+        done,
+        text(&params, "server"),
         Kind::Computer,
-        &format!("{}$", text(&params, "name")),
-    );
-    Ok(done)
+        format!("{}$", text(&params, "name")),
+    )
+    .await
 }
 
 pub(crate) const MOVE_COMPUTER_SCRIPT: &str = r#"$server = [string]$params.server
@@ -328,11 +329,12 @@ pub async fn move_computer(
         password,
     };
     let params = move_computer_params(&server, &computer_name, &target_ou)?;
-    let done = executor::execute_ad_script(&creds, MOVE_COMPUTER_SCRIPT, &params)?;
-    changed(
-        &text(&params, "server"),
+    let done = executor::execute_ad_script(&creds, MOVE_COMPUTER_SCRIPT, &params);
+    after_change(
+        done,
+        text(&params, "server"),
         Kind::Computer,
-        &format!("{}$", text(&params, "name")),
-    );
-    Ok(done)
+        format!("{}$", text(&params, "name")),
+    )
+    .await
 }

@@ -299,7 +299,7 @@ fn live_folders_and_memberships_match() {
 fn live_keeping_fresh_is_quick() {
     let copy = start();
     let pulse = timed("lockout check", || snapshot::pulse(&copy.server)).expect("checks");
-    println!("changed by the lockout check: {}", pulse.changed);
+    println!("version after the lockout check: {}", pulse.version);
     timed("read everything again", || snapshot::reread(&copy.server)).expect("reads");
 }
 
@@ -525,7 +525,7 @@ fn live_commands_from_a_cold_start() {
     let pulse = read(timed("background check", || {
         block_on(live::directory_pulse(server.clone()))
     }));
-    println!("  changed: {}", pulse["changed"]);
+    println!("  version: {}", pulse["version"]);
     let fresh = timed("refresh", || {
         block_on(live::refresh_directory(server.clone()))
     });

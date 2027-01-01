@@ -323,7 +323,7 @@ export async function demo<T>(cmd: string, args: Record<string, any> = {}): Prom
       case "get_computer_addresses":
         return json(Object.fromEntries((args.names as string[]).map((name) => [name, computers.find((c) => c.DNSHostName === name)?.IPv4Address ?? null])));
       case "directory_pulse":
-        return json({ read_at: NOW, changed: false });
+        return json({ read_at: NOW, version: 1 });
       case "get_computer_detail": {
         const c = findComputer(args.computerName ?? args.computer_name);
         if (!c) throw `Cannot find an object with identity: '${args.computerName}'`;

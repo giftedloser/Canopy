@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use crate::directory::{
     answer_or,
     answers::{self, Ask},
-    snapshot::{changed, Kind},
+    snapshot::{after_change, Kind},
 };
 use crate::powershell::{
     executor::{self, AdCredentials},
@@ -274,13 +274,14 @@ pub async fn add_group_member(
         password,
     };
     let params = group_member_params(&server, &group_name, &member_sam)?;
-    let done = executor::execute_ad_script(&creds, ADD_GROUP_MEMBER_SCRIPT, &params)?;
-    changed(
-        &text(&params, "server"),
+    let done = executor::execute_ad_script(&creds, ADD_GROUP_MEMBER_SCRIPT, &params);
+    after_change(
+        done,
+        text(&params, "server"),
         Kind::Group,
-        &text(&params, "groupName"),
-    );
-    Ok(done)
+        text(&params, "groupName"),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -298,13 +299,14 @@ pub async fn remove_group_member(
         password,
     };
     let params = group_member_params(&server, &group_name, &member_sam)?;
-    let done = executor::execute_ad_script(&creds, REMOVE_GROUP_MEMBER_SCRIPT, &params)?;
-    changed(
-        &text(&params, "server"),
+    let done = executor::execute_ad_script(&creds, REMOVE_GROUP_MEMBER_SCRIPT, &params);
+    after_change(
+        done,
+        text(&params, "server"),
         Kind::Group,
-        &text(&params, "groupName"),
-    );
-    Ok(done)
+        text(&params, "groupName"),
+    )
+    .await
 }
 
 pub(crate) const CREATE_GROUP_SCRIPT: &str = r#"$newGroup = @{
@@ -368,7 +370,12 @@ pub async fn create_group(
         "description": description,
     });
 
-    let done = executor::execute_ad_script(&creds, CREATE_GROUP_SCRIPT, &params)?;
-    changed(&text(&params, "server"), Kind::Group, &text(&params, "sam"));
-    Ok(done)
+    let done = executor::execute_ad_script(&creds, CREATE_GROUP_SCRIPT, &params);
+    after_change(
+        done,
+        text(&params, "server"),
+        Kind::Group,
+        text(&params, "sam"),
+    )
+    .await
 }

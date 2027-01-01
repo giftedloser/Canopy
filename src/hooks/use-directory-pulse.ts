@@ -5,6 +5,7 @@ import { useCredentialStore } from "@/stores/credential-store";
 
 const EVERY = 30_000;
 const pulseKey = (server?: string) => ["directory-pulse", server];
+type Pulse = Awaited<ReturnType<typeof ad.directoryPulse>>;
 
 /**
  * Keeps the copy of the directory that Canopy holds in memory fresh. Every half
@@ -18,8 +19,9 @@ export function useDirectoryPulse() {
     queryKey: pulseKey(server),
     queryFn: async () => {
       const pulse = await ad.directoryPulse();
-      if (pulse.changed) refreshLists(client);
-      return pulse.readAt;
+      const last = client.getQueryData<Pulse>(pulseKey(server));
+      if (last && last.version !== pulse.version) refreshLists(client);
+      return pulse;
     },
     enabled: !!server,
     retry: false,
@@ -33,7 +35,9 @@ export function useDirectoryPulse() {
 /** When the copy was read, or undefined when Canopy reads through PowerShell. */
 export function useReadAt(): number | undefined {
   const server = useCredentialStore((s) => s.connectionInfo?.activeServer);
-  return useQuery<number>({ queryKey: pulseKey(server), queryFn: () => Promise.reject(new Error("Read elsewhere")), enabled: false }).data;
+  const { data, isError } = useQuery<Pulse>({ queryKey: pulseKey(server), queryFn: ad.directoryPulse, enabled: false });
+  // A failed check leaves the last answer behind, but the lists no longer use it.
+  return isError ? undefined : data?.readAt;
 }
 
 /** How long to wait while someone types. Searching the copy takes no time. */

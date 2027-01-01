@@ -20,7 +20,7 @@ import { useCredentialStore } from "@/stores/credential-store";
 const PAGE_QUERIES: Record<string, string[]> = {
   "/": ["dashboard-stats", "computer-os-breakdown", "group-members"],
   "/users": ["users-snapshot", "user-detail", "user-groups"],
-  "/computers": ["computers-snapshot", "computer-detail", "computer-groups"],
+  "/computers": ["computers-snapshot", "computer-detail", "computer-groups", "computer-addresses"],
   "/groups": ["groups", "group-members", "group-member-counts"],
   "/directory": ["ou-tree", "ou-contents", "user-detail", "computer-detail"],
   "/reports": ["report", "user-detail", "computer-detail"],
@@ -46,6 +46,7 @@ export function AppLayout() {
     setRefreshing(true);
     try {
       await refreshDirectory();
+      await client.refetchQueries({ queryKey: ["directory-pulse"] });
       await Promise.all(keys.map((key) => client.invalidateQueries({ queryKey: [key] }, { throwOnError: true })));
     } catch (error) {
       toast.error(`Could not refresh. ${formatErrorMessage(error, "")}`);

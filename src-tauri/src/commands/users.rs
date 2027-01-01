@@ -4,7 +4,7 @@ use crate::directory::{
     answer_or,
     answers::{self, Ask},
     groups_of, off_thread,
-    snapshot::{changed, Kind},
+    snapshot::{after_change, Kind},
 };
 use crate::powershell::{
     executor::{self, AdCredentials},
@@ -373,13 +373,14 @@ pub async fn reset_user_password(
         RESET_PASSWORD_SCRIPT,
         &params,
         &new_password,
-    )?;
-    changed(
-        &text(&params, "server"),
-        Kind::Person,
-        &text(&params, "sam"),
     );
-    Ok(done)
+    after_change(
+        done,
+        text(&params, "server"),
+        Kind::Person,
+        text(&params, "sam"),
+    )
+    .await
 }
 
 pub(crate) const UNLOCK_USER_SCRIPT: &str = r#"try {
@@ -416,13 +417,14 @@ pub async fn unlock_user(
         password,
     };
     let params = account_params(&server, &sam_account_name)?;
-    let done = executor::execute_ad_script(&creds, UNLOCK_USER_SCRIPT, &params)?;
-    changed(
-        &text(&params, "server"),
+    let done = executor::execute_ad_script(&creds, UNLOCK_USER_SCRIPT, &params);
+    after_change(
+        done,
+        text(&params, "server"),
         Kind::Person,
-        &text(&params, "sam"),
-    );
-    Ok(done)
+        text(&params, "sam"),
+    )
+    .await
 }
 
 pub(crate) const TOGGLE_USER_SCRIPT: &str = r#"$server = [string]$params.server
@@ -452,13 +454,14 @@ pub async fn toggle_user(
     };
     let mut params = account_params(&server, &sam_account_name)?;
     params["enable"] = json!(enable);
-    let done = executor::execute_ad_script(&creds, TOGGLE_USER_SCRIPT, &params)?;
-    changed(
-        &text(&params, "server"),
+    let done = executor::execute_ad_script(&creds, TOGGLE_USER_SCRIPT, &params);
+    after_change(
+        done,
+        text(&params, "server"),
         Kind::Person,
-        &text(&params, "sam"),
-    );
-    Ok(done)
+        text(&params, "sam"),
+    )
+    .await
 }
 
 pub(crate) const CREATE_USER_SCRIPT: &str = r#"$newUser = @{
@@ -557,13 +560,14 @@ pub async fn create_user(
         CREATE_USER_SCRIPT,
         &params,
         &user_password,
-    )?;
-    changed(
-        &text(&params, "server"),
-        Kind::Person,
-        &text(&params, "sam"),
     );
-    Ok(done)
+    after_change(
+        done,
+        text(&params, "server"),
+        Kind::Person,
+        text(&params, "sam"),
+    )
+    .await
 }
 
 const UPDATE_USER_ALLOWED_PROPS: [&str; 15] = [
@@ -620,13 +624,14 @@ pub async fn update_user(
     }
     params["properties"] = Value::Object(changes);
 
-    let done = executor::execute_ad_script(&creds, UPDATE_USER_SCRIPT, &params)?;
-    changed(
-        &text(&params, "server"),
+    let done = executor::execute_ad_script(&creds, UPDATE_USER_SCRIPT, &params);
+    after_change(
+        done,
+        text(&params, "server"),
         Kind::Person,
-        &text(&params, "sam"),
-    );
-    Ok(done)
+        text(&params, "sam"),
+    )
+    .await
 }
 
 pub(crate) const MOVE_USER_SCRIPT: &str = r#"$server = [string]$params.server
@@ -659,11 +664,12 @@ pub async fn move_user(
         password,
     };
     let params = move_params(&server, &sam_account_name, &target_ou)?;
-    let done = executor::execute_ad_script(&creds, MOVE_USER_SCRIPT, &params)?;
-    changed(
-        &text(&params, "server"),
+    let done = executor::execute_ad_script(&creds, MOVE_USER_SCRIPT, &params);
+    after_change(
+        done,
+        text(&params, "server"),
         Kind::Person,
-        &text(&params, "sam"),
-    );
-    Ok(done)
+        text(&params, "sam"),
+    )
+    .await
 }

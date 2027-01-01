@@ -11,7 +11,7 @@ pub async fn directory_pulse(server: String) -> Result<String, String> {
     let server = sanitizer::sanitize_server(&server)?;
     off_thread(move || {
         let pulse = snapshot::pulse(&server)?;
-        Ok(json!({ "read_at": pulse.read_at, "changed": pulse.changed }).to_string())
+        Ok(json!({ "read_at": pulse.read_at, "version": pulse.version }).to_string())
     })
     .await
 }
@@ -21,7 +21,11 @@ pub async fn directory_pulse(server: String) -> Result<String, String> {
 #[tauri::command]
 pub async fn refresh_directory(server: String) -> Result<bool, String> {
     let server = sanitizer::sanitize_server(&server)?;
-    off_thread(move || Ok(snapshot::refresh(&server))).await
+    off_thread(move || {
+        dns::forget();
+        Ok(snapshot::refresh(&server))
+    })
+    .await
 }
 
 /// The IP address of each computer, by its DNS name.
