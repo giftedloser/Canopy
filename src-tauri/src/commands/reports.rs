@@ -165,7 +165,7 @@ $results = @(@(Get-ReportUsers) |
 Write-JsonArray @($results) 4"#;
 
 pub(crate) const EXPIRING_PASSWORDS_REPORT: &str = r#"$now = Get-Date
-$cutoff = $now.AddDays(7)
+$cutoff = $now.AddDays(14)
 $policy = $null
 try {
     $policy = Get-ADDefaultDomainPasswordPolicy -Server $s -ErrorAction Stop
@@ -236,11 +236,11 @@ Write-JsonArray @($results) 3"#;
 pub(crate) const EMPTY_GROUPS_REPORT: &str = r#"if ($ouScopes.Count -gt 0) {
     $results = @(@(Get-ReportGroups -IncludeMembers $true) |
         Where-Object { @($_.Members).Count -eq 0 } |
-        Select-Object Name,SamAccountName,GroupCategory,GroupScope,Description,DistinguishedName |
+        Select-Object Name,SamAccountName,@{Name='GroupCategory';Expression={[string]$_.GroupCategory}},@{Name='GroupScope';Expression={[string]$_.GroupScope}},Description,DistinguishedName |
         Sort-Object Name)
 } else {
     $results = @(@(Get-ADGroup -LDAPFilter '(!(member=*))' -Server $s -Properties Description) |
-        Select-Object Name,SamAccountName,GroupCategory,GroupScope,Description,DistinguishedName |
+        Select-Object Name,SamAccountName,@{Name='GroupCategory';Expression={[string]$_.GroupCategory}},@{Name='GroupScope';Expression={[string]$_.GroupScope}},Description,DistinguishedName |
         Sort-Object Name)
 }
 Write-JsonArray @($results) 4"#;
@@ -299,8 +299,8 @@ $results = foreach ($group in @(Get-ReportGroups -AdditionalProperties @('GroupC
     [PSCustomObject]@{
         Name = $group.Name
         SamAccountName = $group.SamAccountName
-        GroupCategory = $group.GroupCategory
-        GroupScope = $group.GroupScope
+        GroupCategory = [string]$group.GroupCategory
+        GroupScope = [string]$group.GroupScope
         Description = $group.Description
         MemberCount = $memberCount
         DistinguishedName = $group.DistinguishedName
@@ -372,7 +372,7 @@ Write-JsonArray @($results) 5"#;
 
 pub(crate) const SERVICE_ACCOUNTS_REPORT: &str = r#"$pattern = '(?i)(^svc[-_.]|[-_.]svc$|service|sql|app|task|batch|job|runas)'
 $results = foreach ($user in @(Get-ReportUsers)) {
-    $spns = @($user.ServicePrincipalName)
+    $spns = @($user.ServicePrincipalName | Where-Object { $_ })
     $reasons = @()
     if ($spns.Count -gt 0) {
         $reasons += 'SPN'
@@ -422,7 +422,7 @@ Write-JsonArray @($results) 6"#;
 pub(crate) const DELEGATION_ENABLED_REPORT: &str = r#"$results = @()
 
 foreach ($user in @(Get-ReportUsers)) {
-    $allowedTo = @($user.'msDS-AllowedToDelegateTo')
+    $allowedTo = @($user.'msDS-AllowedToDelegateTo' | Where-Object { $_ })
     if (-not $user.TrustedForDelegation -and -not $user.TrustedToAuthForDelegation -and $allowedTo.Count -eq 0) {
         continue
     }
@@ -439,7 +439,7 @@ foreach ($user in @(Get-ReportUsers)) {
 }
 
 foreach ($computer in @(Get-ReportComputers)) {
-    $allowedTo = @($computer.'msDS-AllowedToDelegateTo')
+    $allowedTo = @($computer.'msDS-AllowedToDelegateTo' | Where-Object { $_ })
     if (-not $computer.TrustedForDelegation -and -not $computer.TrustedToAuthForDelegation -and $allowedTo.Count -eq 0) {
         continue
     }
@@ -459,7 +459,7 @@ $results = @($results | Sort-Object DelegationType, Name)
 Write-JsonArray @($results) 5"#;
 
 pub(crate) const SPN_ACCOUNTS_REPORT: &str = r#"$results = foreach ($user in @(Get-ReportUsers)) {
-    $spns = @($user.ServicePrincipalName)
+    $spns = @($user.ServicePrincipalName | Where-Object { $_ })
     if ($spns.Count -eq 0) {
         continue
     }
@@ -484,7 +484,7 @@ Write-JsonArray @($results) 6"#;
 pub(crate) const SIDHISTORY_PRESENT_REPORT: &str = r#"$results = @()
 
 foreach ($user in @(Get-ReportUsers)) {
-    $sidHistory = @($user.SIDHistory)
+    $sidHistory = @($user.SIDHistory | Where-Object { $_ })
     if ($sidHistory.Count -eq 0) {
         continue
     }
@@ -500,7 +500,7 @@ foreach ($user in @(Get-ReportUsers)) {
 }
 
 foreach ($computer in @(Get-ReportComputers)) {
-    $sidHistory = @($computer.SIDHistory)
+    $sidHistory = @($computer.SIDHistory | Where-Object { $_ })
     if ($sidHistory.Count -eq 0) {
         continue
     }
@@ -516,7 +516,7 @@ foreach ($computer in @(Get-ReportComputers)) {
 }
 
 foreach ($group in @(Get-ReportGroups -AdditionalProperties @('SIDHistory','GroupCategory','GroupScope'))) {
-    $sidHistory = @($group.SIDHistory)
+    $sidHistory = @($group.SIDHistory | Where-Object { $_ })
     if ($sidHistory.Count -eq 0) {
         continue
     }
@@ -603,8 +603,8 @@ foreach ($group in @(Get-ReportGroups -AdditionalProperties @('adminCount','Grou
         AccountType = 'Group'
         Name = $group.Name
         SamAccountName = $group.SamAccountName
-        GroupCategory = $group.GroupCategory
-        GroupScope = $group.GroupScope
+        GroupCategory = [string]$group.GroupCategory
+        GroupScope = [string]$group.GroupScope
         DistinguishedName = $group.DistinguishedName
     }
 }
@@ -681,38 +681,76 @@ $results = foreach ($computer in @(Get-ReportComputers)) {
 $results = @($results | Sort-Object LastLogonDate, Name)
 Write-JsonArray @($results) 5"#;
 
-pub(crate) const OUTDATED_OPERATING_SYSTEMS_REPORT: &str = r#"function Get-OperatingSystemRisk([string] $os, [string] $version) {
+pub(crate) const OUTDATED_OPERATING_SYSTEMS_REPORT: &str = r#"# End of support per Windows 11 build: Home and Pro, then Enterprise and Education.
+$windows11Support = @{
+    22000 = @('21H2', '2023-10-10', '2024-10-08')
+    22621 = @('22H2', '2024-10-08', '2025-10-14')
+    22631 = @('23H2', '2025-11-11', '2026-11-10')
+    26100 = @('24H2', '2026-10-13', '2027-10-12')
+    26200 = @('25H2', '2027-10-12', '2028-10-10')
+}
+
+# AD writes the version as '10.0 (19045)'. Other tools write '10.0.19045'.
+function Get-OperatingSystemBuild([string] $version) {
+    if ($version -match '\((\d+)\)' -or $version -match '^\d+\.\d+\.(\d+)') {
+        return [int]$Matches[1]
+    }
+    return 0
+}
+
+function Get-OperatingSystemRisk([string] $os, [string] $version, [datetime] $today) {
     if ([string]::IsNullOrWhiteSpace($os)) {
         return $null
     }
 
-    if ($os -match 'Windows Server 2003|Windows Server 2008|Windows Server 2012') {
+    if ($os -match 'Windows (2000|NT)|Windows Server.? (2003|2008|2012)') {
         return 'Unsupported Windows Server'
     }
 
-    if ($os -match '^Windows 7|^Windows 8(\.1)?') {
+    if ($os -match 'Windows Server 2016' -and $today -ge [datetime]'2027-01-12') {
+        return 'Unsupported Windows Server'
+    }
+
+    if ($os -match '^Windows (XP|Vista|7|8)') {
         return 'Unsupported Windows client'
     }
 
+    $build = Get-OperatingSystemBuild $version
+
     if ($os -match '^Windows 10') {
-        try {
-            if (-not [string]::IsNullOrWhiteSpace($version) -and ([version]$version) -lt ([version]'10.0.19045')) {
-                return 'Windows 10 pre-22H2'
+        # Long-term releases from 2019 on are still supported.
+        if ($os -match 'LTS[BC]' -and $build -ge 17763) {
+            return $null
+        }
+        if ($today -ge [datetime]'2025-10-14') {
+            return 'Windows 10, support ended Oct 2025'
+        }
+        return $null
+    }
+
+    if ($os -match '^Windows 11' -and $os -notmatch 'LTSC') {
+        if ($build -eq 0) {
+            return 'Windows 11, version unknown'
+        }
+        $support = $windows11Support[$build]
+        if ($support) {
+            $ends = if ($os -match 'Enterprise|Education') { [datetime]$support[2] } else { [datetime]$support[1] }
+            if ($today -ge $ends) {
+                return ('Windows 11 ' + $support[0] + ', support ended ' + $ends.ToString('MMM yyyy', [System.Globalization.CultureInfo]::InvariantCulture))
             }
-        } catch {
-            return 'Windows 10 version unknown'
         }
     }
 
     return $null
 }
 
+$today = Get-Date
 $results = foreach ($computer in @(Get-ReportComputers)) {
     if (-not $computer.Enabled) {
         continue
     }
 
-    $risk = Get-OperatingSystemRisk ([string]$computer.OperatingSystem) ([string]$computer.OperatingSystemVersion)
+    $risk = Get-OperatingSystemRisk ([string]$computer.OperatingSystem) ([string]$computer.OperatingSystemVersion) $today
     if (-not $risk) {
         continue
     }
@@ -792,8 +830,8 @@ $results = foreach ($group in $allGroups) {
     [PSCustomObject]@{
         Name = $group.Name
         SamAccountName = $group.SamAccountName
-        GroupCategory = $group.GroupCategory
-        GroupScope = $group.GroupScope
+        GroupCategory = [string]$group.GroupCategory
+        GroupScope = [string]$group.GroupScope
         NestedGroupCount = $nestedGroupDns.Count
         NestingDepth = $depth
         NestedGroups = Join-Values $nestedGroupNames

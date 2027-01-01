@@ -7,6 +7,8 @@ use crate::powershell::{
 };
 
 /// Counts group members with ranged retrieval. Reads the server from `$server`.
+/// Returns null when the count could not be read, so it never looks like an
+/// empty group.
 pub(crate) const EXACT_GROUP_MEMBER_COUNT_HELPER: &str = r#"function Get-ExactGroupMemberCount([string] $identity) {
     try {
         $count = 0
@@ -16,7 +18,7 @@ pub(crate) const EXACT_GROUP_MEMBER_COUNT_HELPER: &str = r#"function Get-ExactGr
             $rangeGroup = Get-ADGroup -Identity $identity -Server $server -Properties $rangeAttr
             $rangeProp = $rangeGroup.PSObject.Properties | Where-Object { $_.Name -like 'member;range=*' } | Select-Object -First 1
             if (-not $rangeProp) {
-                return 0
+                return $count
             }
 
             $rangeMembers = @($rangeProp.Value)
@@ -31,7 +33,7 @@ pub(crate) const EXACT_GROUP_MEMBER_COUNT_HELPER: &str = r#"function Get-ExactGr
 
         return $count
     } catch {
-        return 0
+        return $null
     }
 }
 "#;
@@ -49,7 +51,7 @@ pub(crate) const GET_GROUPS_SCRIPT: &str = r#"function Get-GroupSortValue([objec
 $server = [string]$params.server
 $sortByMemberCount = [string]$params.sortBy -eq 'MemberCount'
 $properties = if ($sortByMemberCount) { @('Description','WhenCreated','ManagedBy','Members') } else { @('Description','WhenCreated','ManagedBy') }
-$selectProperties = @('Name','SamAccountName','GroupCategory','GroupScope','Description','WhenCreated','ManagedBy','DistinguishedName','MemberCount')
+$selectProperties = @('Name','SamAccountName',@{Name='GroupCategory';Expression={[string]$_.GroupCategory}},@{Name='GroupScope';Expression={[string]$_.GroupScope}},'Description','WhenCreated','ManagedBy','DistinguishedName','MemberCount')
 $searchProperties = if ($params.lookupMode) { @('Name','SamAccountName') } else { @('Name','SamAccountName','Description') }
 $filter = New-CanopySearchFilter @($params.searchTerms) $searchProperties
 

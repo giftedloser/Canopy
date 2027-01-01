@@ -13,7 +13,7 @@ fn all_scripts() -> Vec<(&'static str, String)> {
         ("STDIN_READER", STDIN_READER.to_string()),
         ("get_users", users::get_users_script()),
         ("get_user_detail", users::GET_USER_DETAIL_SCRIPT.to_string()),
-        ("get_user_groups", users::GET_USER_GROUPS_SCRIPT.to_string()),
+        ("get_user_groups", users::get_user_groups_script()),
         (
             "reset_user_password",
             users::RESET_PASSWORD_SCRIPT.to_string(),
@@ -30,7 +30,7 @@ fn all_scripts() -> Vec<(&'static str, String)> {
         ),
         (
             "get_computer_groups",
-            computers::GET_COMPUTER_GROUPS_SCRIPT.to_string(),
+            computers::get_computer_groups_script(),
         ),
         (
             "toggle_computer",
@@ -511,7 +511,7 @@ fn read_scripts_run_against_stubs() {
         ),
         (
             "user groups",
-            users::GET_USER_GROUPS_SCRIPT.to_string(),
+            users::get_user_groups_script(),
             json!({ "server": "dc1", "sam": "jdoe" }),
         ),
         (
@@ -521,7 +521,7 @@ fn read_scripts_run_against_stubs() {
         ),
         (
             "computer groups",
-            computers::GET_COMPUTER_GROUPS_SCRIPT.to_string(),
+            computers::get_computer_groups_script(),
             json!({ "server": "dc1", "name": "PC-01" }),
         ),
         (
@@ -548,4 +548,201 @@ fn read_scripts_run_against_stubs() {
     );
     assert_eq!(parse_json(&connection_output)["DNSRoot"], "example.com");
     assert_eq!(connection_calls[0]["Server"], text(&hostile[1]));
+}
+
+/// Sorting by status used to fail: `return if (...)` is not valid at run time
+/// in Windows PowerShell, and the parser does not catch it.
+#[cfg(windows)]
+#[test]
+fn every_sort_column_works() {
+    for sort in [
+        "Name",
+        "SamAccountName",
+        "Description",
+        "Department",
+        "Enabled",
+        "LastLogonDate",
+        "OperatingSystem",
+        "IPv4Address",
+    ] {
+        let users = users::get_users_params(
+            "dc1".to_string(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(sort.to_string()),
+            None,
+            None,
+            None,
+        )
+        .expect("params");
+        assert_eq!(
+            parse_json(&run_read(&users::get_users_script(), &users).0)["total"],
+            1,
+            "users by {sort}"
+        );
+
+        let computers = computers::get_computers_params(
+            "dc1".to_string(),
+            None,
+            None,
+            None,
+            None,
+            Some(sort.to_string()),
+            None,
+            None,
+            None,
+        )
+        .expect("params");
+        assert_eq!(
+            parse_json(&run_read(&computers::get_computers_script(), &computers).0)["total"],
+            1,
+            "computers by {sort}"
+        );
+    }
+}
+
+/// AD returns group type and scope as enums, which Windows PowerShell writes to
+/// JSON as numbers. Any enum shows whether the script turns them into text.
+#[cfg(windows)]
+#[test]
+fn group_type_and_scope_are_text() {
+    let enum_group = r#"function New-CanopyStubObject([string] $Name) {
+    [pscustomobject]@{
+        Name = $Name; SamAccountName = $Name; DisplayName = $Name; DistinguishedName = "CN=$Name,DC=example,DC=com"
+        GroupCategory = [System.DayOfWeek]::Monday; GroupScope = [System.DayOfWeek]::Friday
+        Members = @('CN=a', 'CN=b'); MemberOf = @(); Enabled = $false; adminCount = 1
+    }
+}
+"#;
+    let groups = groups::get_groups_params(
+        "dc1".to_string(),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    .expect("params");
+    let person = json!({ "server": "dc1", "sam": "jdoe", "name": "PC-01" });
+    for (name, script, params) in [
+        ("groups", groups::get_groups_script(), groups),
+        (
+            "user groups",
+            users::get_user_groups_script(),
+            person.clone(),
+        ),
+        (
+            "computer groups",
+            computers::get_computer_groups_script(),
+            person,
+        ),
+    ] {
+        let (output, _) = run_read(&format!("{enum_group}{script}"), &params);
+        let value = parse_json(&output);
+        let row = value.get("items").map(|items| &items[0]).unwrap_or(&value);
+        assert_eq!(row["GroupCategory"], "Monday", "{name}: {output}");
+        assert_eq!(row["GroupScope"], "Friday", "{name}");
+    }
+}
+
+/// A failed user lookup must fail the dashboard. It used to report zero locked
+/// accounts, which reads as all clear.
+#[cfg(windows)]
+#[test]
+fn dashboard_never_reports_zero_for_a_failure() {
+    let params = json!({ "server": "dc1", "ouScopes": [] });
+    let broken_users = format!(
+        "function Get-ADUser {{ throw 'no answer' }}\n{}",
+        connection::DASHBOARD_STATS_SCRIPT
+    );
+    let result = crate::powershell::executor::execute_ps_script(&stubbed(&broken_users), &params);
+    assert!(result.expect_err("must fail").contains("no answer"));
+
+    let broken_groups = format!(
+        "function Get-ADGroup {{ throw 'no answer' }}\n{}",
+        connection::DASHBOARD_STATS_SCRIPT
+    );
+    let stats = parse_json(&run_read(&broken_groups, &params).0);
+    assert_eq!(stats["total_groups"], Value::Null);
+    assert_eq!(stats["total_computers"], 1);
+    assert_eq!(stats["locked_users"], 1);
+    assert_eq!(stats["locked_accounts"][0]["SamAccountName"], "stubuser");
+}
+
+#[cfg(windows)]
+#[test]
+fn outdated_report_reads_the_ad_version_format() {
+    let body = reports::report_script("outdated_operating_systems").expect("report");
+    let helpers = body
+        .split("$today = Get-Date")
+        .next()
+        .expect("helpers come first");
+    let script = format!(
+        r#"{helpers}
+$out = @()
+foreach ($case in @($params.cases)) {{
+    $out += [string](Get-OperatingSystemRisk ([string]$case.os) ([string]$case.version) ([datetime]'2026-12-31'))
+}}
+ConvertTo-Json -InputObject $out -Compress"#
+    );
+    let cases = [
+        ("Windows 11 Enterprise", "10.0 (26100)", ""),
+        (
+            "Windows 11 Pro",
+            "10.0 (26100)",
+            "Windows 11 24H2, support ended Oct 2026",
+        ),
+        (
+            "Windows 11 Enterprise",
+            "10.0 (22631)",
+            "Windows 11 23H2, support ended Nov 2026",
+        ),
+        ("Windows 11 Enterprise", "10.0 (26200)", ""),
+        (
+            "Windows 10 Enterprise",
+            "10.0 (19045)",
+            "Windows 10, support ended Oct 2025",
+        ),
+        ("Windows 10 Enterprise LTSC", "10.0 (19044)", ""),
+        (
+            "Windows XP Professional",
+            "5.1",
+            "Unsupported Windows client",
+        ),
+        (
+            "Windows Server 2012 R2 Standard",
+            "6.3 (9600)",
+            "Unsupported Windows Server",
+        ),
+        ("Windows Server 2022 Datacenter", "10.0 (20348)", ""),
+        ("macOS", "14.5", ""),
+    ];
+    let params = json!({
+        "server": "dc1",
+        "ouScopes": [],
+        "cases": cases.iter().map(|(os, version, _)| json!({ "os": os, "version": version })).collect::<Vec<_>>(),
+    });
+    let (output, _) = run_read(&script, &params);
+    let expected: Vec<&str> = cases.iter().map(|(_, _, risk)| *risk).collect();
+    assert_eq!(parse_json(&output), json!(expected));
+}
+
+#[cfg(windows)]
+#[test]
+fn group_names_with_commas_stay_whole() {
+    let script = format!(
+        "{}\nConvertTo-Json -InputObject @(@($params.dns) | ForEach-Object {{ Get-CanopyDnName $_ }}) -Compress",
+        crate::powershell::scripts::DN_NAME_HELPER
+    );
+    let (output, _) = run_read(
+        &script,
+        &json!({ "dns": ["CN=Doe\\, Jane,OU=Staff,DC=example,DC=com", "CN=Plain,DC=example", "CN=A\\+B"] }),
+    );
+    assert_eq!(parse_json(&output), json!(["Doe, Jane", "Plain", "A+B"]));
 }

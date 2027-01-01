@@ -91,9 +91,14 @@ pub fn sanitize_dn(dn: &str) -> Result<String, String> {
     Ok(dn.to_string())
 }
 
-/// Sanitize a SAM account name.
+/// Characters Active Directory does not allow in a SAM account name.
+const SAM_FORBIDDEN: &str = "\"/\\[]:;|=,+*?<>";
+
+/// Validate a SAM account name. Everything AD allows is allowed, including the
+/// `$` that ends computer accounts and the spaces in names such as
+/// `Domain Admins`. The value is only ever passed to PowerShell as data.
 pub fn sanitize_sam(sam: &str) -> Result<String, String> {
-    if sam.is_empty() {
+    if sam.trim().is_empty() {
         return Err("SAM account name cannot be empty".to_string());
     }
 
@@ -101,10 +106,9 @@ pub fn sanitize_sam(sam: &str) -> Result<String, String> {
         return Err("SAM account name exceeds maximum length".to_string());
     }
 
-    // SAM account names: alphanumeric, hyphens, underscores, dots
-    if !sam
+    if sam
         .chars()
-        .all(|c| c.is_alphanumeric() || c == '-' || c == '_' || c == '.')
+        .any(|c| c.is_control() || SAM_FORBIDDEN.contains(c))
     {
         return Err("SAM account name contains invalid characters".to_string());
     }
@@ -177,8 +181,18 @@ mod tests {
     }
 
     #[test]
+    fn sanitize_sam_allows_computer_accounts_and_names_with_spaces() {
+        for name in ["PC-01$", "Domain Admins", "R&D (Lab)", "o'brien"] {
+            assert_eq!(sanitize_sam(name).unwrap(), name);
+        }
+    }
+
+    #[test]
     fn sanitize_sam_rejects_invalid_characters() {
         let err = sanitize_sam("bad/user").expect_err("slashes are not valid in SAM names");
         assert!(err.contains("invalid characters"));
+        for bad in ["a*", "a,b", "a=b", "DOMAIN\\a", "a\nb", "a\0b", "  "] {
+            assert!(sanitize_sam(bad).is_err(), "{bad:?}");
+        }
     }
 }

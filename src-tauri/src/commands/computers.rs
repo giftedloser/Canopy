@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use crate::powershell::{
     executor::{self, AdCredentials},
     sanitizer,
-    scripts::SEARCH_FILTER_HELPER,
+    scripts::{DN_NAME_HELPER, SEARCH_FILTER_HELPER},
 };
 
 pub(crate) const GET_COMPUTERS_SCRIPT: &str = r#"function Get-ComputerSortValue([object] $computer) {
@@ -17,7 +17,10 @@ pub(crate) const GET_COMPUTERS_SCRIPT: &str = r#"function Get-ComputerSortValue(
             return [long]::MinValue
         }
         'IPv4Address' { return [string]$computer.IPv4Address }
-        'Enabled' { return if ($computer.Enabled) { 1 } else { 0 } }
+        'Enabled' {
+            if ($computer.Enabled) { return 1 }
+            return 2
+        }
         default { return [string]$computer.Name }
     }
 }
@@ -185,7 +188,7 @@ pub(crate) const GET_COMPUTER_GROUPS_SCRIPT: &str = r#"function Get-ComputerPrin
     foreach ($identity in $identities) {
         try {
             $resolved = @(Get-ADPrincipalGroupMembership -Identity $identity -Server $serverName -ErrorAction Stop |
-                Select-Object Name, SamAccountName, GroupCategory, GroupScope, DistinguishedName)
+                Select-Object Name,SamAccountName,@{Name='GroupCategory';Expression={[string]$_.GroupCategory}},@{Name='GroupScope';Expression={[string]$_.GroupScope}},DistinguishedName)
             if ($resolved.Count -gt 0) {
                 return @($resolved | Sort-Object Name -Unique)
             }
@@ -206,9 +209,8 @@ if ($groups.Count -eq 0 -and @($computer.MemberOf).Count -gt 0) {
         @($computer.MemberOf) |
             ForEach-Object {
                 $dn = [string]$_
-                $cn = ($dn -split ',')[0]
                 [PSCustomObject]@{
-                    Name = if ($cn -like 'CN=*') { $cn.Substring(3) } else { $cn }
+                    Name = Get-CanopyDnName $dn
                     SamAccountName = $null
                     GroupCategory = $null
                     GroupScope = $null
@@ -220,10 +222,14 @@ if ($groups.Count -eq 0 -and @($computer.MemberOf).Count -gt 0) {
 }
 $groups | ConvertTo-Json -Depth 4"#;
 
+pub(crate) fn get_computer_groups_script() -> String {
+    format!("{}\n{}", DN_NAME_HELPER, GET_COMPUTER_GROUPS_SCRIPT)
+}
+
 #[tauri::command]
 pub async fn get_computer_groups(server: String, computer_name: String) -> Result<String, String> {
     let params = computer_params(&server, &computer_name)?;
-    executor::execute_ps_script(GET_COMPUTER_GROUPS_SCRIPT, &params)
+    executor::execute_ps_script(&get_computer_groups_script(), &params)
 }
 
 pub(crate) const TOGGLE_COMPUTER_SCRIPT: &str = r#"$server = [string]$params.server

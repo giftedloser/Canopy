@@ -27,6 +27,16 @@ pub const SEARCH_FILTER_HELPER: &str = r#"function New-CanopySearchFilter([objec
 }
 "#;
 
+/// Reads the plain name out of a distinguished name. A comma inside a name is
+/// escaped (`CN=Doe\, Jane,OU=Staff`), so splitting on every comma would cut
+/// the name short.
+pub const DN_NAME_HELPER: &str = r#"function Get-CanopyDnName([string] $Dn) {
+    $match = [regex]::Match($Dn, '^[^=,]+=((?:\\.|[^,\\])*)')
+    if (-not $match.Success) { return $Dn }
+    return [regex]::Replace($match.Groups[1].Value, '\\(.)', '$1')
+}
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;

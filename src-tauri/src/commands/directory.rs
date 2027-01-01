@@ -21,14 +21,14 @@ $ErrorActionPreference = 'Stop'
 $s = [string]$params.server
 $base = [string]$params.ouDn
 
-$users = @(Get-ADUser -SearchBase $base -SearchScope OneLevel -Filter * -Server $s -Properties DisplayName, Enabled |
-    Select-Object @{N='name';E={if($_.DisplayName){$_.DisplayName}else{$_.SamAccountName}}}, @{N='sam';E={$_.SamAccountName}}, @{N='type';E={'user'}}, @{N='enabled';E={$_.Enabled}})
+$users = @(Get-ADUser -SearchBase $base -SearchScope OneLevel -Filter * -Server $s -Properties DisplayName, Enabled, LockedOut, Description |
+    Select-Object @{N='name';E={if($_.DisplayName){$_.DisplayName}else{$_.SamAccountName}}}, @{N='sam';E={$_.SamAccountName}}, @{N='type';E={'user'}}, @{N='enabled';E={$_.Enabled}}, @{N='locked';E={[bool]$_.LockedOut}}, @{N='description';E={$_.Description}}, @{N='dn';E={$_.DistinguishedName}})
 
-$computers = @(Get-ADComputer -SearchBase $base -SearchScope OneLevel -Filter * -Server $s -Properties Enabled |
-    Select-Object @{N='name';E={$_.Name}}, @{N='sam';E={$_.SamAccountName}}, @{N='type';E={'computer'}}, @{N='enabled';E={$_.Enabled}})
+$computers = @(Get-ADComputer -SearchBase $base -SearchScope OneLevel -Filter * -Server $s -Properties Enabled, Description |
+    Select-Object @{N='name';E={$_.Name}}, @{N='sam';E={$_.SamAccountName}}, @{N='type';E={'computer'}}, @{N='enabled';E={$_.Enabled}}, @{N='locked';E={$false}}, @{N='description';E={$_.Description}}, @{N='dn';E={$_.DistinguishedName}})
 
-$groups = @(Get-ADGroup -SearchBase $base -SearchScope OneLevel -Filter * -Server $s |
-    Select-Object @{N='name';E={$_.Name}}, @{N='sam';E={$_.SamAccountName}}, @{N='type';E={'group'}}, @{N='enabled';E={$true}})
+$groups = @(Get-ADGroup -SearchBase $base -SearchScope OneLevel -Filter * -Server $s -Properties Description |
+    Select-Object @{N='name';E={$_.Name}}, @{N='sam';E={$_.SamAccountName}}, @{N='type';E={'group'}}, @{N='enabled';E={$null}}, @{N='locked';E={$false}}, @{N='description';E={$_.Description}}, @{N='dn';E={$_.DistinguishedName}})
 
 $all = @($users) + @($computers) + @($groups) | Sort-Object name
 if ($all.Count -eq 0) { @() | ConvertTo-Json -Compress } else { $all | ConvertTo-Json -Depth 3 -Compress }
