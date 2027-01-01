@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { StatusMark } from "@/components/ui/status";
 import { useActions } from "@/hooks/use-actions";
 import { useDashboardStats, useReport } from "@/hooks/use-ad-reports";
+import { useReadAt } from "@/hooks/use-directory-pulse";
 import { readPref, WATCHED_GROUP_KEY } from "@/lib/prefs";
 import { userName, type DashboardStats, type LockedAccount } from "@/lib/types";
 import { cn, countWord, daysLeft, plural, relativeTime } from "@/lib/utils";
@@ -20,6 +21,7 @@ const LISTED = 6;
 export default function Dashboard() {
   const navigate = useNavigate();
   const { data: stats, error, refetch, dataUpdatedAt } = useDashboardStats();
+  const readAt = useReadAt() ?? dataUpdatedAt;
   const domain = useCredentialStore((s) => s.connectionInfo?.domainName);
   const [active, setActive] = useState<string | null>(null);
   const openUser = (sam: string) => navigate(`/users?select=${encodeURIComponent(sam)}`);
@@ -69,7 +71,7 @@ export default function Dashboard() {
             {stats.total_groups !== null && (
               <> and <Link to="/groups" className="hover:text-ink hover:underline">{plural(stats.total_groups, "group")}</Link></>
             )}
-            {domain && ` in ${domain}`}. Checked at {new Date(dataUpdatedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}.
+            {domain && ` in ${domain}`}. Checked at {new Date(readAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}.
             {!readPref(WATCHED_GROUP_KEY).trim() && (
               <>
                 {" "}

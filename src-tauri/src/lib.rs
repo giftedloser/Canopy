@@ -1,4 +1,5 @@
 mod commands;
+mod directory;
 mod powershell;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -42,6 +43,10 @@ pub fn run() {
             // Directory (OU tree)
             commands::directory::get_ou_tree,
             commands::directory::get_ou_contents,
+            // Keeping the copy in memory fresh
+            commands::live::directory_pulse,
+            commands::live::refresh_directory,
+            commands::live::get_computer_addresses,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Canopy");

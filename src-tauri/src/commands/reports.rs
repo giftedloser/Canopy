@@ -1,6 +1,11 @@
 use serde_json::json;
 
-use crate::powershell::{executor, sanitizer};
+use crate::directory::{
+    answer_or,
+    answers::{self, Folders},
+    now,
+};
+use crate::powershell::{executor, params::text, sanitizer};
 
 /// Shared by every report. Reads `$params.server` and `$params.ouScopes`.
 /// With OU scopes, each getter searches every scope and removes duplicates;
@@ -245,53 +250,8 @@ pub(crate) const EMPTY_GROUPS_REPORT: &str = r#"if ($ouScopes.Count -gt 0) {
 }
 Write-JsonArray @($results) 4"#;
 
-pub(crate) const LARGE_GROUPS_REPORT: &str = r#"function Get-ExactLargeGroupMemberCount([string] $identity, [int] $initialCount) {
-    $memberCount = $initialCount
-    if ($memberCount -lt 50) {
-        return $memberCount
-    }
-
-    $nextStart = $initialCount
-    while ($true) {
-        $rangeAttr = "member;range=$nextStart-$($nextStart + 1499)"
-        $rangeGroup = Get-ADGroup -Identity $identity -Server $s -Properties $rangeAttr
-        $nextProp = $rangeGroup.PSObject.Properties | Where-Object { $_.Name -like 'member;range=*' } | Select-Object -First 1
-        if (-not $nextProp) {
-            break
-        }
-
-        $nextMembers = @($nextProp.Value)
-        $memberCount += $nextMembers.Count
-
-        if ($nextProp.Name -match '^member;range=\d+-\*$' -or $nextMembers.Count -eq 0) {
-            break
-        }
-
-        $nextStart += $nextMembers.Count
-    }
-
-    return $memberCount
-}
-
-$results = foreach ($group in @(Get-ReportGroups -AdditionalProperties @('GroupCategory','GroupScope'))) {
-    $rangeGroup = $null
-    try {
-        $rangeGroup = Get-ADGroup -Identity $group.DistinguishedName -Server $s -Properties 'member;range=0-49' -ErrorAction Stop
-    } catch {
-        continue
-    }
-
-    $memberProp = $rangeGroup.PSObject.Properties | Where-Object { $_.Name -like 'member;range=*' } | Select-Object -First 1
-    if (-not $memberProp) {
-        continue
-    }
-
-    $members = @($memberProp.Value)
-    if ($members.Count -lt 50) {
-        continue
-    }
-
-    $memberCount = Get-ExactLargeGroupMemberCount $group.DistinguishedName $members.Count
+pub(crate) const LARGE_GROUPS_REPORT: &str = r#"$results = foreach ($group in @(Get-ReportGroups -IncludeMembers $true)) {
+    $memberCount = @($group.Members).Count
     if ($memberCount -lt 50) {
         continue
     }
@@ -923,5 +883,11 @@ pub async fn run_report(
     });
     let script = report_script(&report_type)
         .ok_or_else(|| format!("Unknown report type: {}", report_type))?;
-    executor::execute_ps_script(&script, &params)
+    let folders = Folders::from(&params);
+    answer_or(
+        text(&params, "server"),
+        move |copy| answers::report(copy, &report_type, &folders, now()),
+        move || executor::execute_ps_report(&script, &params),
+    )
+    .await
 }

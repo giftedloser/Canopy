@@ -5,28 +5,17 @@ const STORAGE_VERSION = 2;
 const MAX_SCOPE_BYTES = 3 * 1024 * 1024;
 const MAX_ENTRY_BYTES = 512 * 1024;
 const DEFAULT_MAX_AGE_MS = 30 * 60 * 1000;
+// Lists and counts are not kept here: the Rust side holds them in memory already.
 const PERSISTED_QUERY_TTLS_MS: Record<string, number> = {
-  "dashboard-stats": 2 * 60 * 60 * 1000,
-  "computer-os-breakdown": 2 * 60 * 60 * 1000,
   report: 2 * 60 * 60 * 1000,
-  "users-snapshot": 30 * 60 * 1000,
-  "computers-snapshot": 30 * 60 * 1000,
-  groups: 30 * 60 * 1000,
   "group-members": 15 * 60 * 1000,
   "ou-tree": 6 * 60 * 60 * 1000,
-  "ou-contents": 30 * 60 * 1000,
 };
 
 const PERSISTED_QUERY_ROOTS = new Set([
-  "dashboard-stats",
-  "computer-os-breakdown",
   "report",
-  "users-snapshot",
-  "computers-snapshot",
-  "groups",
   "group-members",
   "ou-tree",
-  "ou-contents",
 ]);
 
 export interface QueryPersistenceConnection {

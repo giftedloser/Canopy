@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
@@ -11,9 +11,12 @@ use base64::Engine as _;
 use serde_json::Value;
 
 static SCRIPT_COUNTER: AtomicU64 = AtomicU64::new(0);
-static READ_SESSION: OnceLock<Mutex<Option<ReadPowerShellSession>>> = OnceLock::new();
+/// Long reports get a session of their own, so opening a person never waits
+/// for one to finish.
+static READ_SESSION: Mutex<Option<ReadPowerShellSession>> = Mutex::new(None);
+static REPORT_SESSION: Mutex<Option<ReadPowerShellSession>> = Mutex::new(None);
 const SESSION_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
-const SESSION_BOOT_TIMEOUT: Duration = Duration::from_secs(5);
+const SESSION_BOOT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Credentials for AD operations
 #[derive(Clone, serde::Deserialize)]
@@ -159,7 +162,7 @@ pub fn execute_ad_script(
     params: &Value,
 ) -> Result<String, String> {
     let invocation = build_file_invocation(Some(creds), None, script, params)?;
-    run_ps_via_file(&invocation.script, invocation.stdin)
+    run_ps_via_file(&invocation.script, invocation.stdin).map_err(name_missing_tools)
 }
 
 /// Execute an elevated script that also sets a password on the target
@@ -171,18 +174,50 @@ pub fn execute_ad_script_with_new_password(
     new_password: &str,
 ) -> Result<String, String> {
     let invocation = build_file_invocation(Some(creds), Some(new_password), script, params)?;
-    run_ps_via_file(&invocation.script, invocation.stdin)
+    run_ps_via_file(&invocation.script, invocation.stdin).map_err(name_missing_tools)
 }
 
 /// Execute a read-only script with the current Windows identity. `$params`
 /// holds the values.
 pub fn execute_ps_script(script: &str, params: &Value) -> Result<String, String> {
-    match run_ps_via_session(script, params) {
+    execute_read(&READ_SESSION, script, params)
+}
+
+/// Execute a report, which can take minutes, without holding up other reads.
+pub fn execute_ps_report(script: &str, params: &Value) -> Result<String, String> {
+    execute_read(&REPORT_SESSION, script, params)
+}
+
+/// Starts PowerShell ahead of the first read that needs it.
+pub fn warm_up() {
+    if let Ok(mut session) = READ_SESSION.lock() {
+        if session.is_none() {
+            *session = ReadPowerShellSession::new().ok();
+        }
+    }
+}
+
+fn execute_read(
+    session: &Mutex<Option<ReadPowerShellSession>>,
+    script: &str,
+    params: &Value,
+) -> Result<String, String> {
+    match run_ps_via_session(session, script, params) {
         Ok(output) => Ok(output),
-        Err(SessionRunError::Script(err)) => Err(err),
+        Err(SessionRunError::Script(err)) => Err(name_missing_tools(err)),
         Err(SessionRunError::Infra(err)) => build_file_invocation(None, None, script, params)
             .and_then(|invocation| run_ps_via_file(&invocation.script, invocation.stdin))
             .map_err(|fallback_err| format!("{} (session fallback failed: {})", err, fallback_err)),
+    }
+}
+
+/// Canopy can connect without the AD PowerShell tools, so a missing command
+/// is the first sign that a PC does not have them.
+fn name_missing_tools(error: String) -> String {
+    if error.contains("is not recognized as the name of a cmdlet") && error.contains("-AD") {
+        "The Active Directory PowerShell module is not available. Install RSAT ActiveDirectory tools.".to_string()
+    } else {
+        error
     }
 }
 
@@ -293,8 +328,11 @@ try {{
     }
 }
 
-fn run_ps_via_session(script: &str, params: &Value) -> Result<String, SessionRunError> {
-    let store = READ_SESSION.get_or_init(|| Mutex::new(None));
+fn run_ps_via_session(
+    store: &Mutex<Option<ReadPowerShellSession>>,
+    script: &str,
+    params: &Value,
+) -> Result<String, SessionRunError> {
     let mut guard = store.lock().map_err(|_| {
         SessionRunError::Infra("PowerShell read session lock was poisoned".to_string())
     })?;
@@ -971,6 +1009,14 @@ mod tests {
         assert!(!invocation.script.contains("O\u{2019}Brien"));
         assert!(!invocation.script.contains("ConvertTo-SecureString"));
         assert!(invocation.script.starts_with(STDIN_READER));
+    }
+
+    #[test]
+    fn a_missing_ad_command_says_what_to_install() {
+        let missing = "The term 'Get-ADUser' is not recognized as the name of a cmdlet, function";
+        assert!(name_missing_tools(missing.to_string()).contains("RSAT"));
+        let other = "Cannot find an object with identity: 'aalder'";
+        assert_eq!(name_missing_tools(other.to_string()), other);
     }
 
     #[test]

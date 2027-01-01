@@ -112,7 +112,7 @@ They land in `src-tauri/target/release/bundle/`.
 
 ## Under the hood
 
-Tauri 2 and Rust for the backend, which runs every directory call through PowerShell. React 19 and TypeScript for the interface, with TanStack Query, Zustand and Radix UI.
+Tauri 2 and Rust for the backend. It reads people, computers and groups over LDAP and keeps them in memory while it runs, so lists, search and counts are instant. Changes, single records and the deeper reports go through PowerShell. React 19 and TypeScript for the interface, with TanStack Query, Zustand and Radix UI.
 
 ```text
 .
@@ -133,7 +133,8 @@ Canopy keeps reads easy and writes explicit:
 - PowerShell scripts are fixed text, and every value reaches them as JSON data, so names and paths from the directory can't inject commands
 - Report types are allowlisted in the backend
 - The app runs under a strict content security policy with no shell access from the interface
-- Cached data stays in memory, scoped to the connected domain, server and user
+- Directory data stays in memory and is gone when Canopy closes. Nothing from the directory is saved to disk
+- LDAP reads are signed and encrypted, and Canopy never writes over LDAP
 
 Canopy was audited and hardened in November 2026. Tests run on Windows in CI, and dependencies are audited weekly. More in the [security model](docs/security-model.md) and [SECURITY.md](SECURITY.md). Report a vulnerability privately through **Security → Report a vulnerability**.
 

@@ -1,4 +1,9 @@
-use crate::powershell::{executor, sanitizer};
+use crate::directory::{
+    answer_or,
+    answers::{self, Folders},
+    connect, now, off_thread, snapshot,
+};
+use crate::powershell::{executor, params::text, sanitizer};
 use serde_json::{json, Value};
 
 pub(crate) const TEST_CONNECTION_SCRIPT: &str = r#"$ErrorActionPreference = 'Stop'
@@ -53,11 +58,21 @@ pub async fn test_connection(server_override: Option<String>) -> Result<String, 
         sanitizer::sanitize_ps_string(&server_override)?
     };
 
-    let params = json!({ "serverOverride": server_override });
-    let raw = executor::execute_ps_script(TEST_CONNECTION_SCRIPT, &params)?;
-    let parsed = parse_connection_json(&raw)?;
-    serde_json::to_string(&parsed)
-        .map_err(|e| format!("Failed to serialize connection response: {}", e))
+    off_thread(move || {
+        if let Ok(found) = connect(&server_override) {
+            // Read the directory and start PowerShell while the window draws.
+            let server = text(&found, "DomainController");
+            std::thread::spawn(move || snapshot::current(&server));
+            std::thread::spawn(executor::warm_up);
+            return Ok(found.to_string());
+        }
+        let params = json!({ "serverOverride": server_override });
+        let raw = executor::execute_ps_script(TEST_CONNECTION_SCRIPT, &params)?;
+        let parsed = parse_connection_json(&raw)?;
+        serde_json::to_string(&parsed)
+            .map_err(|e| format!("Failed to serialize connection response: {}", e))
+    })
+    .await
 }
 
 fn scoped_params(server: &str, ou_scopes: Option<Vec<String>>) -> Result<Value, String> {
@@ -214,7 +229,13 @@ pub async fn get_dashboard_stats(
     ou_scopes: Option<Vec<String>>,
 ) -> Result<String, String> {
     let params = scoped_params(&server, ou_scopes)?;
-    executor::execute_ps_script(DASHBOARD_STATS_SCRIPT, &params)
+    let folders = Folders::from(&params);
+    answer_or(
+        text(&params, "server"),
+        move |copy| Some(answers::overview(copy, &folders, now())),
+        move || executor::execute_ps_script(DASHBOARD_STATS_SCRIPT, &params),
+    )
+    .await
 }
 
 pub(crate) const COMPUTER_OS_BREAKDOWN_SCRIPT: &str = r#"
@@ -244,7 +265,13 @@ pub async fn get_computer_os_breakdown(
     ou_scopes: Option<Vec<String>>,
 ) -> Result<String, String> {
     let params = scoped_params(&server, ou_scopes)?;
-    executor::execute_ps_script(COMPUTER_OS_BREAKDOWN_SCRIPT, &params)
+    let folders = Folders::from(&params);
+    answer_or(
+        text(&params, "server"),
+        move |copy| Some(answers::systems(copy, &folders)),
+        move || executor::execute_ps_script(COMPUTER_OS_BREAKDOWN_SCRIPT, &params),
+    )
+    .await
 }
 
 fn parse_connection_json(raw: &str) -> Result<Value, String> {

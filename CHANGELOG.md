@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+Canopy is much faster. It reads people, computers and groups over LDAP when it connects and keeps them in memory until it closes.
+
+### Added
+- Lists, search, sorting, counts and ten of the reports are answered from memory
+- A check for new lockouts every 30 seconds while Canopy is on screen, and a full read every 3 minutes
+- Searching computers by part of an IP address, such as `10.4.`
+- A clear message when the Active Directory PowerShell module is missing
+
+### Changed
+- Computer lists show at once, and the IP addresses follow
+- A long report no longer holds up opening a person
+- A person's groups now include the primary group, such as Domain Users
+- If LDAP is blocked, Canopy reads through PowerShell as before
+
+### Fixed
+- Group member counts were blank
+- The large groups report was always empty
+- A person's groups could show without their type and scope
+
 ## [1.2.0] - 2026-12-31
 
 A new look and rebuilt screens. Everything 1.1.0 could do is still here, and saved OU scope, admin username and theme carry over.

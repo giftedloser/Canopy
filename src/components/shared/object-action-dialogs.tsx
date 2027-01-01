@@ -10,6 +10,7 @@ import { useMoveComputer } from "@/hooks/use-ad-computers";
 import { useAddGroupMember, useCreateGroup, useGroupLookup } from "@/hooks/use-ad-groups";
 import { useCreateUser, useMoveUser, useResetPassword, useUserLookup } from "@/hooks/use-ad-users";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useTypingDelay } from "@/hooks/use-directory-pulse";
 import { dnName, folderPath, parentDn } from "@/lib/dn";
 import { formatErrorMessage } from "@/lib/feedback";
 import { generatePassword } from "@/lib/password";
@@ -222,7 +223,7 @@ function LookupPicker({
 function AddToGroup({ sam, name, onClose }: Props<"add-to-group">) {
   const [text, setText] = useState("");
   const [group, setGroup] = useState<Option | null>(null);
-  const term = useDebouncedValue(text, 250);
+  const term = useDebouncedValue(text, useTypingDelay(250));
   const lookup = useGroupLookup(term);
   const add = useAddGroupMember();
   const { busy, error, submit } = useSubmit(onClose);
@@ -258,7 +259,7 @@ function AddToGroup({ sam, name, onClose }: Props<"add-to-group">) {
 function AddMember({ group, name, onClose }: Props<"add-member">) {
   const [text, setText] = useState("");
   const [person, setPerson] = useState<Option | null>(null);
-  const term = useDebouncedValue(searchTerm(text), 250);
+  const term = useDebouncedValue(searchTerm(text), useTypingDelay(250));
   const lookup = useUserLookup(term);
   const add = useAddGroupMember();
   const { busy, error, submit } = useSubmit(onClose);

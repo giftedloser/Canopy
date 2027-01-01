@@ -430,6 +430,22 @@ export async function createGroup(params: {
   );
 }
 
+// The copy of the directory Canopy holds in memory
+export async function directoryPulse(): Promise<{ readAt: number; version: number }> {
+  const pulse = JSON.parse(await invokeRead<string>("directory_pulse"));
+  return { readAt: pulse.read_at, version: pulse.version };
+}
+
+/** Reads the whole directory again. False when Canopy has to read through PowerShell. */
+export async function refreshDirectory() {
+  return invokeRead<boolean>("refresh_directory");
+}
+
+/** IP addresses by DNS name. Null means DNS has none. */
+export async function getComputerAddresses(names: string[]): Promise<Record<string, string | null>> {
+  return JSON.parse(await tauriInvoke<string>("get_computer_addresses", { names }));
+}
+
 // Directory (OU tree)
 export async function getOuTree() {
   return invokeRead<string>("get_ou_tree");

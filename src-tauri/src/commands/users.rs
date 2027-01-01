@@ -1,7 +1,14 @@
 use serde_json::{json, Map, Value};
 
+use crate::directory::{
+    answer_or,
+    answers::{self, Ask},
+    groups_of, off_thread,
+    snapshot::{after_change, Kind},
+};
 use crate::powershell::{
     executor::{self, AdCredentials},
+    params::text,
     sanitizer,
     scripts::{DN_NAME_HELPER, SEARCH_FILTER_HELPER},
 };
@@ -224,7 +231,17 @@ pub async fn get_users(
         fetch_all,
         lookup_mode,
     )?;
-    executor::execute_ps_script(&get_users_script(), &params)
+    // Only the PowerShell script can run a filter written by hand.
+    let by_hand = params["customFilter"]
+        .as_str()
+        .is_some_and(|f| !f.is_empty());
+    let ask = Ask::from(&params);
+    answer_or(
+        text(&params, "server"),
+        move |copy| (!by_hand).then(|| answers::users(copy, &ask)),
+        move || executor::execute_ps_script(&get_users_script(), &params),
+    )
+    .await
 }
 
 pub(crate) const GET_USER_DETAIL_SCRIPT: &str = r#"$user = Get-ADUser -Identity ([string]$params.sam) -Server ([string]$params.server) -Properties GivenName,Surname,EmailAddress,Department,Title,Company,Office,Manager,StreetAddress,City,State,PostalCode,Country,TelephoneNumber,MobilePhone,Enabled,LockedOut,LastLogonDate,PasswordLastSet,PasswordNeverExpires,AccountExpirationDate,WhenCreated,WhenChanged,DistinguishedName,Description,HomeDirectory,HomeDrive,ScriptPath,ProfilePath,MemberOf,UserPrincipalName,EmployeeNumber,PasswordExpired,AccountLockoutTime,LastBadPasswordAttempt,'msDS-UserPasswordExpiryTimeComputed'
@@ -301,7 +318,16 @@ pub async fn get_user_groups(server: String, sam_account_name: String) -> Result
         "server": sanitizer::sanitize_server(&server)?,
         "sam": sanitizer::sanitize_sam(&sam_account_name)?,
     });
-    executor::execute_ps_script(&get_user_groups_script(), &params)
+    off_thread(move || {
+        groups_of(
+            &text(&params, "server"),
+            Kind::Person,
+            &text(&params, "sam"),
+        )
+        .map(|groups| groups.to_string())
+        .or_else(|_| executor::execute_ps_script(&get_user_groups_script(), &params))
+    })
+    .await
 }
 
 pub(crate) const RESET_PASSWORD_SCRIPT: &str = r#"$server = [string]$params.server
@@ -342,12 +368,19 @@ pub async fn reset_user_password(
         &sam_account_name,
         change_password_at_logon.unwrap_or(false),
     )?;
-    executor::execute_ad_script_with_new_password(
+    let done = executor::execute_ad_script_with_new_password(
         &creds,
         RESET_PASSWORD_SCRIPT,
         &params,
         &new_password,
+    );
+    after_change(
+        done,
+        text(&params, "server"),
+        Kind::Person,
+        text(&params, "sam"),
     )
+    .await
 }
 
 pub(crate) const UNLOCK_USER_SCRIPT: &str = r#"try {
@@ -384,7 +417,14 @@ pub async fn unlock_user(
         password,
     };
     let params = account_params(&server, &sam_account_name)?;
-    executor::execute_ad_script(&creds, UNLOCK_USER_SCRIPT, &params)
+    let done = executor::execute_ad_script(&creds, UNLOCK_USER_SCRIPT, &params);
+    after_change(
+        done,
+        text(&params, "server"),
+        Kind::Person,
+        text(&params, "sam"),
+    )
+    .await
 }
 
 pub(crate) const TOGGLE_USER_SCRIPT: &str = r#"$server = [string]$params.server
@@ -414,7 +454,14 @@ pub async fn toggle_user(
     };
     let mut params = account_params(&server, &sam_account_name)?;
     params["enable"] = json!(enable);
-    executor::execute_ad_script(&creds, TOGGLE_USER_SCRIPT, &params)
+    let done = executor::execute_ad_script(&creds, TOGGLE_USER_SCRIPT, &params);
+    after_change(
+        done,
+        text(&params, "server"),
+        Kind::Person,
+        text(&params, "sam"),
+    )
+    .await
 }
 
 pub(crate) const CREATE_USER_SCRIPT: &str = r#"$newUser = @{
@@ -508,12 +555,19 @@ pub async fn create_user(
     )?;
     // The new password goes to PowerShell as a SecureString on standard input,
     // so any character is allowed. AD enforces the password policy.
-    executor::execute_ad_script_with_new_password(
+    let done = executor::execute_ad_script_with_new_password(
         &creds,
         CREATE_USER_SCRIPT,
         &params,
         &user_password,
+    );
+    after_change(
+        done,
+        text(&params, "server"),
+        Kind::Person,
+        text(&params, "sam"),
     )
+    .await
 }
 
 const UPDATE_USER_ALLOWED_PROPS: [&str; 15] = [
@@ -570,7 +624,14 @@ pub async fn update_user(
     }
     params["properties"] = Value::Object(changes);
 
-    executor::execute_ad_script(&creds, UPDATE_USER_SCRIPT, &params)
+    let done = executor::execute_ad_script(&creds, UPDATE_USER_SCRIPT, &params);
+    after_change(
+        done,
+        text(&params, "server"),
+        Kind::Person,
+        text(&params, "sam"),
+    )
+    .await
 }
 
 pub(crate) const MOVE_USER_SCRIPT: &str = r#"$server = [string]$params.server
@@ -603,5 +664,12 @@ pub async fn move_user(
         password,
     };
     let params = move_params(&server, &sam_account_name, &target_ou)?;
-    executor::execute_ad_script(&creds, MOVE_USER_SCRIPT, &params)
+    let done = executor::execute_ad_script(&creds, MOVE_USER_SCRIPT, &params);
+    after_change(
+        done,
+        text(&params, "server"),
+        Kind::Person,
+        text(&params, "sam"),
+    )
+    .await
 }
